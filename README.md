@@ -25,6 +25,7 @@ let result: u64 = cluster.get(output).await?;
 - `mini-ray-head`: head-node gRPC service for objects, task submission, actors, leases, and worker heartbeats
 - `mini-ray-worker`: worker binary that registers task and actor handlers, polls leases, executes them, and reports results
 - `mini-ray-client`: user-facing Rust client API
+- `mini-ray-launcher`: Rust/Python frame protocol and standalone Unix-socket subprocess fixture
 
 ## Current Status
 
@@ -40,8 +41,9 @@ See [docs/architecture.md](docs/architecture.md) for task, actor, worker, and me
 
 ## Proposed PyTorch Integration
 
-The Python launcher is design work; it is not implemented yet.
+The standalone IPC milestone now runs a Python fixture through the launch handshake and result flow. PyTorch training and registration in the default worker remain planned.
 
+- [Run and test the IPC fixture](crates/mini-ray-launcher/README.md): implemented codecs, launcher API, behavior, and limits.
 - [Launcher design](pytorch-integration/launcher-design.md): first CPU training job, process lifecycle, and result contract.
 - [IPC design comparison](pytorch-integration/ipc-design-comparison.md): Ray worker/raylet communication, transport tradeoffs, and proposed local control protocol.
 

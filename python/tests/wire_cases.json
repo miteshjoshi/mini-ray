@@ -1,0 +1,303 @@
+{
+  "valid": [
+    {
+      "name": "hello",
+      "message": {
+        "wire_version": 1,
+        "invocation_id": "00000000-0000-4000-8000-000000000001",
+        "sequence": 1,
+        "kind": "hello",
+        "payload": {
+          "token": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    },
+    {
+      "name": "hello_ack",
+      "message": {
+        "wire_version": 1,
+        "invocation_id": "00000000-0000-4000-8000-000000000001",
+        "sequence": 1,
+        "kind": "hello_ack",
+        "payload": {}
+      }
+    },
+    {
+      "name": "ready",
+      "message": {
+        "wire_version": 1,
+        "invocation_id": "00000000-0000-4000-8000-000000000001",
+        "sequence": 1,
+        "kind": "ready",
+        "payload": {}
+      }
+    },
+    {
+      "name": "run",
+      "message": {
+        "wire_version": 1,
+        "invocation_id": "00000000-0000-4000-8000-000000000001",
+        "sequence": 1,
+        "kind": "run",
+        "payload": {
+          "config": {
+            "learning_rate": 0.01,
+            "steps": 20,
+            "seed": 42
+          }
+        }
+      }
+    },
+    {
+      "name": "started",
+      "message": {
+        "wire_version": 1,
+        "invocation_id": "00000000-0000-4000-8000-000000000001",
+        "sequence": 1,
+        "kind": "started",
+        "payload": {}
+      }
+    },
+    {
+      "name": "metric",
+      "message": {
+        "wire_version": 1,
+        "invocation_id": "00000000-0000-4000-8000-000000000001",
+        "sequence": 1,
+        "kind": "metric",
+        "payload": {
+          "step": 1,
+          "loss": 0.5
+        }
+      }
+    },
+    {
+      "name": "result",
+      "message": {
+        "wire_version": 1,
+        "invocation_id": "00000000-0000-4000-8000-000000000001",
+        "sequence": 1,
+        "kind": "result",
+        "payload": {
+          "initial_loss": 3,
+          "final_loss": 0.125,
+          "model_file": "model.pt"
+        }
+      }
+    },
+    {
+      "name": "error_unicode",
+      "message": {
+        "wire_version": 1,
+        "invocation_id": "00000000-0000-4000-8000-000000000001",
+        "sequence": 1,
+        "kind": "error",
+        "payload": {
+          "code": "fixture",
+          "message": "training failed: caf\u00e9 / \u65e5\u672c\u8a9e"
+        }
+      }
+    },
+    {
+      "name": "cancel",
+      "message": {
+        "wire_version": 1,
+        "invocation_id": "00000000-0000-4000-8000-000000000001",
+        "sequence": 1,
+        "kind": "cancel",
+        "payload": {
+          "reason": "requested"
+        }
+      }
+    },
+    {
+      "name": "cancelled",
+      "message": {
+        "wire_version": 1,
+        "invocation_id": "00000000-0000-4000-8000-000000000001",
+        "sequence": 1,
+        "kind": "cancelled",
+        "payload": {}
+      }
+    },
+    {
+      "name": "max_integers",
+      "message": {
+        "wire_version": 1,
+        "invocation_id": "00000000-0000-4000-8000-000000000001",
+        "sequence": 18446744073709551615,
+        "kind": "metric",
+        "payload": {
+          "step": 18446744073709551615,
+          "loss": 0
+        }
+      }
+    },
+    {
+      "name": "config_bounds",
+      "message": {
+        "wire_version": 1,
+        "invocation_id": "00000000-0000-4000-8000-000000000001",
+        "sequence": 1,
+        "kind": "run",
+        "payload": {
+          "config": {
+            "learning_rate": 1e-100,
+            "steps": 100000,
+            "seed": 4294967295
+          }
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "wire_version_2",
+      "json": "{\"wire_version\": 2, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"ready\", \"payload\": {}}"
+    },
+    {
+      "name": "wire_version_True",
+      "json": "{\"wire_version\": true, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"ready\", \"payload\": {}}"
+    },
+    {
+      "name": "wire_version_1.0",
+      "json": "{\"wire_version\": 1.0, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"ready\", \"payload\": {}}"
+    },
+    {
+      "name": "sequence_0",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 0, \"kind\": \"ready\", \"payload\": {}}"
+    },
+    {
+      "name": "sequence_-1",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": -1, \"kind\": \"ready\", \"payload\": {}}"
+    },
+    {
+      "name": "sequence_18446744073709551616",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 18446744073709551616, \"kind\": \"ready\", \"payload\": {}}"
+    },
+    {
+      "name": "sequence_True",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": true, \"kind\": \"ready\", \"payload\": {}}"
+    },
+    {
+      "name": "sequence_1.5",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1.5, \"kind\": \"ready\", \"payload\": {}}"
+    },
+    {
+      "name": "invocation_id_not-a-uuid",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"not-a-uuid\", \"sequence\": 1, \"kind\": \"ready\", \"payload\": {}}"
+    },
+    {
+      "name": "invocation_id_AAAAAAAA-0000-4000-8000-000000000001",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"AAAAAAAA-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"ready\", \"payload\": {}}"
+    },
+    {
+      "name": "kind_unknown",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"unknown\", \"payload\": {}}"
+    },
+    {
+      "name": "unknown_envelope_field",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"ready\", \"payload\": {}, \"extra\": \"secret-marker\"}"
+    },
+    {
+      "name": "missing_sequence",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"kind\": \"ready\", \"payload\": {}}"
+    },
+    {
+      "name": "payload_array",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"ready\", \"payload\": []}"
+    },
+    {
+      "name": "unknown_payload_field",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"ready\", \"payload\": {\"token\": \"secret-marker\"}}"
+    },
+    {
+      "name": "metric_nan",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"metric\", \"payload\": {\"step\": 1, \"loss\": NaN}}"
+    },
+    {
+      "name": "metric_infinity",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"metric\", \"payload\": {\"step\": 1, \"loss\": Infinity}}"
+    },
+    {
+      "name": "metric_boolean",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"metric\", \"payload\": {\"step\": 1, \"loss\": true}}"
+    },
+    {
+      "name": "wrong_model_path",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"result\", \"payload\": {\"initial_loss\": 3, \"final_loss\": 0, \"model_file\": \"../model.pt\"}}"
+    },
+    {
+      "name": "result_string",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"result\", \"payload\": {\"initial_loss\": 3, \"final_loss\": \"bad\", \"model_file\": \"model.pt\"}}"
+    },
+    {
+      "name": "invalid_token",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"hello\", \"payload\": {\"token\": \"secret-marker\"}}"
+    },
+    {
+      "name": "empty_error",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"error\", \"payload\": {\"code\": \"\", \"message\": \"bad\"}}"
+    },
+    {
+      "name": "oversized_error",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"error\", \"payload\": {\"code\": \"x\", \"message\": \"\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\\u00e9\"}}"
+    },
+    {
+      "name": "config_steps_0",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"run\", \"payload\": {\"config\": {\"learning_rate\": 0.01, \"steps\": 0, \"seed\": 42}}}"
+    },
+    {
+      "name": "config_steps_100001",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"run\", \"payload\": {\"config\": {\"learning_rate\": 0.01, \"steps\": 100001, \"seed\": 42}}}"
+    },
+    {
+      "name": "config_steps_True",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"run\", \"payload\": {\"config\": {\"learning_rate\": 0.01, \"steps\": true, \"seed\": 42}}}"
+    },
+    {
+      "name": "config_seed_4294967296",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"run\", \"payload\": {\"config\": {\"learning_rate\": 0.01, \"steps\": 20, \"seed\": 4294967296}}}"
+    },
+    {
+      "name": "config_learning_rate_0",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"run\", \"payload\": {\"config\": {\"learning_rate\": 0, \"steps\": 20, \"seed\": 42}}}"
+    },
+    {
+      "name": "config_learning_rate_inf",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"run\", \"payload\": {\"config\": {\"learning_rate\": Infinity, \"steps\": 20, \"seed\": 42}}}"
+    },
+    {
+      "name": "duplicate_envelope",
+      "json": "{\"wire_version\":1,\"wire_version\":1,\"invocation_id\":\"00000000-0000-4000-8000-000000000001\",\"sequence\":1,\"kind\":\"ready\",\"payload\":{}}"
+    },
+    {
+      "name": "duplicate_payload",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"metric\", \"payload\": {\"step\": 1, \"loss\": 0.5, \"loss\": 0.25}}"
+    },
+    {
+      "name": "duplicate_config",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"run\", \"payload\": {\"config\": {\"learning_rate\": 0.01, \"steps\": 20, \"steps\": 21, \"seed\": 42}}}"
+    },
+    {
+      "name": "unknown_config",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"run\", \"payload\": {\"config\": {\"learning_rate\": 0.01, \"steps\": 20, \"extra\": true, \"seed\": 42}}}"
+    },
+    {
+      "name": "invalid_json",
+      "json": "{"
+    },
+    {
+      "name": "root_array",
+      "json": "[]"
+    },
+    {
+      "name": "trailing_json",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"ready\", \"payload\": {}} true"
+    },
+    {
+      "name": "unpaired_surrogate",
+      "json": "{\"wire_version\": 1, \"invocation_id\": \"00000000-0000-4000-8000-000000000001\", \"sequence\": 1, \"kind\": \"error\", \"payload\": {\"code\": \"x\", \"message\": \"\\ud800\"}}"
+    }
+  ]
+}

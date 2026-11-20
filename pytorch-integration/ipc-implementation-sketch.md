@@ -1,8 +1,10 @@
 # Local Python IPC implementation sketch
 
-Status: Proposed code structure and pseudocode; no new launcher crate or runnable implementation.
+Status: Frame codecs and the standalone subprocess fixture (slices 1 and 2) are implemented. The remaining supervisor/worker/PyTorch integration below is a design sketch.
 Date: 2026-10-31.
 Related: [IPC comparison](ipc-design-comparison.md) and [launcher design](launcher-design.md).
+
+Implementation: [mini-ray-launcher](../crates/mini-ray-launcher/README.md). The first runnable slice uses a synchronous nonblocking conversation and basic deadlines/cleanup; the dedicated reader/writer loops and cooperative cancellation described below remain proposed. Python's implemented entrypoint is `fixture_worker.py`; it performs no training.
 
 This sketches the interactive Unix-socket option. The earlier file-based demo remains a separate, smaller milestone. The socket messages described here carry configuration and result metadata; model weights and logs remain files.
 
@@ -30,7 +32,7 @@ Rust creates and binds the endpoint before spawning the child. Python connects t
 
 ## Suggested code layout
 
-Paths below are proposed files, not files added by this sketch:
+The layout below remains the proposed full integration. Implemented files are listed in the crate README:
 
 ```text
 crates/mini-ray-launcher/
@@ -327,4 +329,4 @@ Require the expected model file, a nonempty regular artifact, and a canonical pa
 3. Add supervisor deadlines, child exit monitoring, cooperative cancellation and forced cleanup. Verify heavy logs, metric bursts, import failure, hangs and early death with deterministic fixtures.
 4. Register the worker adapter and run the real CPU PyTorch experiment through separate consumer/head/worker/Python processes.
 
-This sketch has not been compiled or run. It defines proposed interfaces and the helper responsibilities needed to turn the design into implementation.
+Code blocks in this sketch remain illustrative. The implemented codec/fixture slice and its test commands are documented in the crate README; the training/bootstrap and worker-registration snippets are not part of the current runnable milestone.

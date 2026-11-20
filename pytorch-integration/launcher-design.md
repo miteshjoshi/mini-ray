@@ -1,6 +1,6 @@
 # Python launcher design
 
-Status: Proposed; no launcher implementation or PyTorch verification yet.
+Status: CPU PyTorch launcher proposal. [Codecs and a standalone Python fixture](../crates/mini-ray-launcher/README.md) are implemented; real PyTorch training and worker integration are not verified yet.
 Date: 2026-10-31
 
 Companion: [IPC design comparison](ipc-design-comparison.md), covering Ray's worker/raylet channels and mini-ray transport choices. The first milestone retains the file protocol below; Unix sockets are proposed for a later interactive control channel.

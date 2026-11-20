@@ -1,6 +1,6 @@
 # Python worker IPC: Ray's design and mini-ray options
 
-Status: Design comparison and proposed decisions; no IPC launcher implementation.
+Status: Design comparison. Matching codecs and a one-child Unix-socket fixture are implemented; see [implementation and tests](../crates/mini-ray-launcher/README.md).
 Reviewed: 2026-10-31.
 Related: [Python launcher design](launcher-design.md).
 
@@ -104,7 +104,7 @@ gRPC is listed alongside transports for practical comparison, but it is an RPC s
 
 ## Proposed interactive Unix-socket design
 
-This section is a concrete next-step design, not implemented behavior. It retains one Python process per invocation; process reuse and multi-child multiplexing require separate decisions.
+This section describes the full interactive design. The implemented fixture covers the handshake/result conversation and basic bounded cleanup. Cooperative cancellation and the remaining integration are proposed. It retains one Python process per invocation; process reuse and multi-child multiplexing require separate decisions.
 
 ### Ownership and bootstrap
 
@@ -245,4 +245,4 @@ Ray source links below pin the inspected checkout. Documentation links are livin
 - [Python subprocess](https://docs.python.org/3/library/subprocess.html#subprocess.Popen.communicate), [sockets](https://docs.python.org/3/library/socket.html), and [shared memory](https://docs.python.org/3/library/multiprocessing.shared_memory.html): transport mechanics. Shared-memory cleanup ownership must be explicit for independently spawned processes, including Python resource-tracker behavior.
 - [Unix socket manual](https://man7.org/linux/man-pages/man7/unix.7.html), [Rust UnixStream](https://doc.rust-lang.org/std/os/unix/net/struct.UnixStream.html), [Windows named pipes](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipes), and the gRPC guides linked above.
 
-No IPC benchmark, Rust/Python prototype, or real PyTorch test was run for this comparison. All mini-ray transport changes remain proposed.
+No IPC benchmark or real PyTorch test was run for this comparison. The subsequent Rust/Python codec and subprocess-fixture implementation is documented in the crate README; it does not establish training or multi-worker recovery guarantees.
