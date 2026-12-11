@@ -14,6 +14,7 @@ service Head {
   rpc CompleteTask(CompleteTaskRequest) returns (CompleteTaskResponse);
   rpc FailTask(FailTaskRequest) returns (FailTaskResponse);
   rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  rpc ListReplicas(ListReplicasRequest) returns (ListReplicasResponse);
 }
 
 message PutObjectRequest {
@@ -133,6 +134,40 @@ message HeartbeatRequest {
   uint64 disk_used_bytes = 7;
   uint64 disk_total_bytes = 8;
   uint32 disk_pressure = 9;
+  // Full snapshot of the model replicas this worker hosts. Replaces the previous snapshot.
+  repeated ReplicaReport replicas = 10;
+}
+
+enum ReplicaStatus {
+  REPLICA_STATUS_UNSPECIFIED = 0;
+  REPLICA_STATUS_READY = 1;
+  REPLICA_STATUS_FAILED = 2;
+  REPLICA_STATUS_STOPPED = 3;
+}
+
+message ReplicaReport {
+  string actor_id = 1;
+  string replica_id = 2;
+  string model = 3;
+  ReplicaStatus status = 4;
+  uint32 pid = 5;
+  uint64 requests_completed = 6;
+  uint64 requests_failed = 7;
+  uint64 tokens_generated = 8;
+}
+
+message ListReplicasRequest {
+  // Empty lists replicas for every model.
+  string model = 1;
+}
+
+message ReplicaEntry {
+  string worker_id = 1;
+  ReplicaReport report = 2;
+}
+
+message ListReplicasResponse {
+  repeated ReplicaEntry replicas = 1;
 }
 
 message HeartbeatResponse {}

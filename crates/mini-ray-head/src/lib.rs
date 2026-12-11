@@ -6,10 +6,11 @@ use mini_ray_proto::miniray::v1::{
     head_server::{Head, HeadServer},
     CompleteTaskRequest, CompleteTaskResponse, CreateActorRequest, CreateActorResponse,
     FailTaskRequest, FailTaskResponse, GetObjectRequest, GetObjectResponse, HeartbeatRequest,
-    HeartbeatResponse, PollTaskRequest, PollTaskResponse, PutObjectRequest, PutObjectResponse,
-    RegisterWorkerRequest, RegisterWorkerResponse, SubmitActorTaskRequest, SubmitActorTaskResponse,
-    SubmitTaskRequest, SubmitTaskResponse, TaskLease, UnregisterWorkerRequest,
-    UnregisterWorkerResponse,
+    HeartbeatResponse, ListReplicasRequest, ListReplicasResponse, PollTaskRequest,
+    PollTaskResponse, PutObjectRequest, PutObjectResponse, RegisterWorkerRequest,
+    RegisterWorkerResponse, ReplicaEntry, ReplicaReport, ReplicaStatus, SubmitActorTaskRequest,
+    SubmitActorTaskResponse, SubmitTaskRequest, SubmitTaskResponse, TaskLease,
+    UnregisterWorkerRequest, UnregisterWorkerResponse,
 };
 use mini_ray_scheduler::{ResourcePressure, Scheduler, WorkerExpiry, WorkerResourceUsage};
 use std::collections::HashMap;
@@ -33,6 +34,8 @@ pub struct HeadService {
     scheduler: Arc<Mutex<Scheduler>>,
     actors: Arc<Mutex<HashMap<ActorId, ActorRecord>>>,
     actor_tasks: Arc<Mutex<HashMap<TaskId, ActorTaskLeaseMeta>>>,
+    /// Replica registry: the latest heartbeat snapshot of model replicas per worker.
+    replicas: Arc<Mutex<HashMap<WorkerId, Vec<ReplicaReport>>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -67,6 +70,7 @@ impl HeadService {
             scheduler: Arc::new(Mutex::new(scheduler)),
             actors: Arc::new(Mutex::new(HashMap::new())),
             actor_tasks: Arc::new(Mutex::new(HashMap::new())),
+            replicas: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -89,6 +93,7 @@ impl HeadService {
             expiries.iter().map(|expiry| expiry.worker_id).collect();
         self.recover_actors_owned_by(&expired_workers, "worker heartbeat expired")
             .await;
+        self.forget_replicas(&expired_workers).await;
         expiries
     }
 
@@ -136,7 +141,48 @@ impl HeadService {
         if removed {
             self.recover_actors_owned_by(&[worker_id], "worker unregistered")
                 .await;
+            self.forget_replicas(&[worker_id]).await;
         }
+    }
+
+    async fn forget_replicas(&self, worker_ids: &[WorkerId]) {
+        let mut replicas = self.replicas.lock().await;
+        for worker_id in worker_ids {
+            replicas.remove(worker_id);
+        }
+    }
+
+    /// Registry view for one model (or all models when `model` is empty). A replica whose
+    /// actor the head has already failed is reported as failed even if its worker's last
+    /// snapshot still said ready.
+    pub async fn list_replicas_for(&self, model: &str) -> Vec<ReplicaEntry> {
+        let snapshots = self.replicas.lock().await.clone();
+        let actors = self.actors.lock().await;
+        let mut entries: Vec<ReplicaEntry> = snapshots
+            .into_iter()
+            .flat_map(|(worker_id, reports)| {
+                reports.into_iter().map(move |report| (worker_id, report))
+            })
+            .filter(|(_, report)| model.is_empty() || report.model == model)
+            .map(|(worker_id, mut report)| {
+                let actor_failed = ActorId::from_string(&report.actor_id)
+                    .ok()
+                    .and_then(|actor_id| actors.get(&actor_id))
+                    .is_some_and(|actor| matches!(actor.state, ActorState::Failed(_)));
+                if actor_failed {
+                    report.status = ReplicaStatus::Failed as i32;
+                }
+                ReplicaEntry {
+                    worker_id: worker_id.to_string(),
+                    report: Some(report),
+                }
+            })
+            .collect();
+        entries.sort_by(|a, b| {
+            let key = |entry: &ReplicaEntry| entry.report.as_ref().map(|r| r.actor_id.clone());
+            key(a).cmp(&key(b))
+        });
+        entries
     }
 
     async fn recover_actors_owned_by(&self, worker_ids: &[WorkerId], reason: &str) {
@@ -485,7 +531,18 @@ impl Head for HeadService {
     ) -> std::result::Result<Response<HeartbeatResponse>, Status> {
         let request = request.into_inner();
         let worker_id = parse_worker_id(&request.worker_id)?;
-        self.scheduler.lock().await.heartbeat_with_resources(
+        let mut scheduler = self.scheduler.lock().await;
+        // Only registered workers may publish replicas, so expired workers cannot resurrect
+        // stale registry entries.
+        if scheduler.worker_resource_usage(worker_id).is_some() {
+            let mut replicas = self.replicas.lock().await;
+            if request.replicas.is_empty() {
+                replicas.remove(&worker_id);
+            } else {
+                replicas.insert(worker_id, request.replicas.clone());
+            }
+        }
+        scheduler.heartbeat_with_resources(
             worker_id,
             WorkerResourceUsage {
                 running: request.running,
@@ -500,6 +557,16 @@ impl Head for HeadService {
         );
 
         Ok(Response::new(HeartbeatResponse {}))
+    }
+
+    async fn list_replicas(
+        &self,
+        request: Request<ListReplicasRequest>,
+    ) -> std::result::Result<Response<ListReplicasResponse>, Status> {
+        let model = request.into_inner().model;
+        Ok(Response::new(ListReplicasResponse {
+            replicas: self.list_replicas_for(&model).await,
+        }))
     }
 }
 
@@ -675,6 +742,7 @@ mod tests {
                 disk_used_bytes: 10,
                 disk_total_bytes: 100,
                 disk_pressure: ResourcePressure::Low.as_wire(),
+                replicas: vec![],
             }))
             .await
             .unwrap();
@@ -1865,5 +1933,154 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(err.code(), tonic::Code::NotFound);
+    }
+
+    fn replica_report(actor_id: ActorId, model: &str, status: ReplicaStatus) -> ReplicaReport {
+        ReplicaReport {
+            actor_id: actor_id.to_string(),
+            replica_id: format!("replica-{actor_id}"),
+            model: model.to_string(),
+            status: status as i32,
+            pid: 42,
+            ..Default::default()
+        }
+    }
+
+    async fn register(service: &HeadService) -> WorkerId {
+        let worker_id = WorkerId::new();
+        service
+            .register_worker(Request::new(RegisterWorkerRequest {
+                worker_id: worker_id.to_string(),
+                slots: 1,
+            }))
+            .await
+            .unwrap();
+        worker_id
+    }
+
+    async fn report(service: &HeadService, worker_id: WorkerId, replicas: Vec<ReplicaReport>) {
+        service
+            .heartbeat(Request::new(HeartbeatRequest {
+                worker_id: worker_id.to_string(),
+                replicas,
+                ..Default::default()
+            }))
+            .await
+            .unwrap();
+    }
+
+    async fn listed(service: &HeadService, model: &str) -> Vec<(String, i32)> {
+        service
+            .list_replicas(Request::new(ListReplicasRequest {
+                model: model.to_string(),
+            }))
+            .await
+            .unwrap()
+            .into_inner()
+            .replicas
+            .into_iter()
+            .map(|entry| {
+                let report = entry.report.unwrap();
+                (report.actor_id, report.status)
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn replica_registry_tracks_heartbeat_snapshots_per_worker() {
+        let service = HeadService::with_defaults();
+        let first = register(&service).await;
+        let second = register(&service).await;
+        let (a, b, c) = (ActorId::new(), ActorId::new(), ActorId::new());
+        report(
+            &service,
+            first,
+            vec![replica_report(a, "llama", ReplicaStatus::Ready)],
+        )
+        .await;
+        report(
+            &service,
+            second,
+            vec![
+                replica_report(b, "llama", ReplicaStatus::Ready),
+                replica_report(c, "qwen", ReplicaStatus::Ready),
+            ],
+        )
+        .await;
+        assert_eq!(listed(&service, "llama").await.len(), 2);
+        assert_eq!(listed(&service, "qwen").await.len(), 1);
+        assert_eq!(listed(&service, "").await.len(), 3);
+
+        // A new snapshot replaces the worker's previous one.
+        report(
+            &service,
+            first,
+            vec![replica_report(a, "llama", ReplicaStatus::Failed)],
+        )
+        .await;
+        assert!(listed(&service, "llama")
+            .await
+            .contains(&(a.to_string(), ReplicaStatus::Failed as i32)));
+
+        // Unregistering a worker removes its replicas.
+        service
+            .unregister_worker(Request::new(UnregisterWorkerRequest {
+                worker_id: second.to_string(),
+            }))
+            .await
+            .unwrap();
+        assert_eq!(
+            listed(&service, "").await,
+            vec![(a.to_string(), ReplicaStatus::Failed as i32)]
+        );
+    }
+
+    #[tokio::test]
+    async fn unregistered_workers_cannot_publish_replicas() {
+        let service = HeadService::with_defaults();
+        report(
+            &service,
+            WorkerId::new(),
+            vec![replica_report(
+                ActorId::new(),
+                "llama",
+                ReplicaStatus::Ready,
+            )],
+        )
+        .await;
+        assert!(listed(&service, "").await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn failed_actor_overrides_stale_ready_report() {
+        let service = HeadService::with_defaults();
+        let worker_id = register(&service).await;
+        let actor_id = ActorId::new();
+        service
+            .create_actor(Request::new(CreateActorRequest {
+                actor_type: "LlmReplica".to_string(),
+                constructor_dependencies: vec![],
+                actor_id: actor_id.to_string(),
+                max_restarts: 0,
+            }))
+            .await
+            .unwrap();
+        report(
+            &service,
+            worker_id,
+            vec![replica_report(actor_id, "llama", ReplicaStatus::Ready)],
+        )
+        .await;
+        service
+            .actors
+            .lock()
+            .await
+            .get_mut(&actor_id)
+            .unwrap()
+            .state = ActorState::Failed("worker lost".to_string());
+        assert_eq!(
+            listed(&service, "llama").await,
+            vec![(actor_id.to_string(), ReplicaStatus::Failed as i32)]
+        );
     }
 }

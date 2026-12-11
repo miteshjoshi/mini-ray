@@ -8,7 +8,13 @@ use std::sync::Arc;
 
 type RawTaskHandler = Arc<dyn Fn(Vec<Vec<u8>>) -> Result<Vec<u8>> + Send + Sync + 'static>;
 type RawActorConstructor =
-    Arc<dyn Fn(Vec<Vec<u8>>) -> Result<Box<dyn Any + Send>> + Send + Sync + 'static>;
+    Arc<dyn Fn(&ActorContext, Vec<Vec<u8>>) -> Result<Box<dyn Any + Send>> + Send + Sync + 'static>;
+
+/// Identity of the actor instance being constructed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActorContext {
+    pub actor_id: String,
+}
 type RawActorMethod =
     Arc<dyn Fn(&mut dyn Any, Vec<Vec<u8>>) -> Result<Vec<u8>> + Send + Sync + 'static>;
 
@@ -160,6 +166,19 @@ impl ActorRegistry {
     where
         F: Fn(Vec<Vec<u8>>) -> Result<Box<dyn Any + Send>> + Send + Sync + 'static,
     {
+        self.register_constructor_with_context_raw(actor_type, move |_, args| constructor(args))
+    }
+
+    /// Like `register_constructor_raw`, but the constructor also receives the actor's id,
+    /// for actors that report their own state (for example hosted model replicas).
+    pub fn register_constructor_with_context_raw<F>(
+        &mut self,
+        actor_type: impl Into<String>,
+        constructor: F,
+    ) -> Result<()>
+    where
+        F: Fn(&ActorContext, Vec<Vec<u8>>) -> Result<Box<dyn Any + Send>> + Send + Sync + 'static,
+    {
         let actor_type = actor_type.into();
         if self.constructors.contains_key(&actor_type) {
             return Err(MiniRayError::TaskFailed(format!(
@@ -247,11 +266,16 @@ impl ActorRegistry {
         })
     }
 
-    fn construct(&self, actor_type: &str, args: Vec<Vec<u8>>) -> Result<Box<dyn Any + Send>> {
+    fn construct(
+        &self,
+        actor_type: &str,
+        context: &ActorContext,
+        args: Vec<Vec<u8>>,
+    ) -> Result<Box<dyn Any + Send>> {
         let constructor = self.constructors.get(actor_type).ok_or_else(|| {
             MiniRayError::TaskFailed(format!("unknown actor constructor {actor_type}"))
         })?;
-        constructor(args)
+        constructor(context, args)
     }
 
     fn execute_method(
@@ -309,7 +333,10 @@ impl ActorInstanceStore {
     ) -> Result<Vec<u8>> {
         let actor_id = actor_id.into();
         if !self.actors.contains_key(&actor_id) {
-            let state = registry.construct(actor_type, constructor_args)?;
+            let context = ActorContext {
+                actor_id: actor_id.clone(),
+            };
+            let state = registry.construct(actor_type, &context, constructor_args)?;
             self.actors.insert(
                 actor_id.clone(),
                 ActorInstance {

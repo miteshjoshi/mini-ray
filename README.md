@@ -25,7 +25,7 @@ let result: u64 = cluster.get(output).await?;
 - `mini-ray-head`: head-node gRPC service for objects, task submission, actors, leases, and worker heartbeats
 - `mini-ray-worker`: worker binary that registers task and actor handlers, polls leases, executes them, and reports results
 - `mini-ray-client`: user-facing Rust client API
-- `mini-ray-launcher`: Rust/Python frame protocol and standalone Unix-socket subprocess fixture
+- `mini-ray-launcher`: Rust/Python frame protocols, the one-shot training fixture launcher, and the persistent replica host
 
 ## Current Status
 
@@ -38,6 +38,12 @@ Workers report active and locally queued execution counts plus best-effort memor
 The scheduler tracks object availability and internal task dependency references. Completed task outputs are eligible for cleanup only after no active task still references them. The object store is still centralized and in-memory, and the project remains an educational MVP rather than a production runtime.
 
 See [docs/architecture.md](docs/architecture.md) for task, actor, worker, and metadata cleanup behavior.
+
+## LLM Serving
+
+mini-ray can host a persistent LLM replica as an `LlmReplica` actor. The replica loads a model once in a long-lived Python process and serves repeated generate requests over a private socket, with a lifecycle that separates request failures from replica failures. Engines are pluggable: a deterministic echo fixture for tests and a vLLM adapter (`--engine vllm`), built so SGLang can be added the same way. A `ReplicaPool` router discovers ready replicas through the head's replica registry, sends requests round-robin, and fails over to another replica when one dies. Client streaming, load telemetry, and token-aware scheduling are next.
+
+See [docs/llm-serving.md](docs/llm-serving.md) for the roadmap, the protocol, and known gaps.
 
 ## Proposed PyTorch Integration
 

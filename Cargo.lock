@@ -549,6 +549,7 @@ dependencies = [
  "mini-ray-core",
  "mini-ray-proto",
  "serde",
+ "thiserror",
  "tokio",
  "tonic",
 ]
@@ -581,6 +582,7 @@ name = "mini-ray-launcher"
 version = "0.1.0"
 dependencies = [
  "getrandom",
+ "libc",
  "serde",
  "serde_json",
  "tempfile",
@@ -629,8 +631,11 @@ dependencies = [
  "mini-ray-client",
  "mini-ray-core",
  "mini-ray-head",
+ "mini-ray-launcher",
  "mini-ray-proto",
  "mini-ray-runtime",
+ "serde",
+ "tempfile",
  "tokio",
  "tonic",
 ]

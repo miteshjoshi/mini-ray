@@ -9,5 +9,6 @@ license.workspace = true
 mini-ray-core.workspace = true
 mini-ray-proto.workspace = true
 serde.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
 tonic.workspace = true

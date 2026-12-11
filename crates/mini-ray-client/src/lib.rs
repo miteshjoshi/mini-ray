@@ -1,14 +1,18 @@
 //! User-facing Rust client API.
 
+pub mod serving;
+pub use serving::{PoolConfig, PoolError, RegisteredReplica, ReplicaPool, RoutedResponse};
+
 use mini_ray_core::{
     decode, encode, ActorId, ActorRef, MiniRayError, ObjectId, ObjectRef, Result, TaskId,
 };
 use mini_ray_proto::miniray::v1::{
-    head_client::HeadClient, CreateActorRequest, GetObjectRequest, PutObjectRequest,
-    SubmitActorTaskRequest, SubmitTaskRequest,
+    head_client::HeadClient, CreateActorRequest, GetObjectRequest, ListReplicasRequest,
+    PutObjectRequest, ReplicaEntry, SubmitActorTaskRequest, SubmitTaskRequest,
 };
 use serde::{de::DeserializeOwned, Serialize};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 use tonic::transport::Channel;
 
@@ -232,13 +236,29 @@ impl Client {
     where
         Out: 'static,
     {
+        self.call_actor_refs_with_retries(actor_ref, method_id, dependencies, 1)
+            .await
+    }
+
+    /// Actor call with an explicit scheduler retry budget. Retries always run on the same
+    /// actor, so callers that fail over between actors pass 0.
+    pub async fn call_actor_refs_with_retries<Out>(
+        &self,
+        actor_ref: ActorRef<()>,
+        method_id: impl Into<String>,
+        dependencies: Vec<ObjectRef<()>>,
+        max_retries: u32,
+    ) -> Result<ObjectRef<Out>>
+    where
+        Out: 'static,
+    {
         let output_id = ObjectId::new();
         let request = SubmitActorTaskRequest {
             actor_id: actor_ref.id().to_string(),
             method_id: method_id.into(),
             dependencies: object_ref_ids(dependencies),
             output_id: output_id.to_string(),
-            max_retries: 1,
+            max_retries,
         };
 
         let response = self
@@ -253,6 +273,77 @@ impl Client {
         let _task_id = TaskId::from_string(&response.task_id)?;
         let output_id = ObjectId::from_string(&response.output_id)?;
         Ok(ObjectRef::new(output_id))
+    }
+
+    /// Poll until the object exists or its producer fails. `MiniRayError::TaskFailed` means
+    /// the producer failed terminally; a timeout leaves the task running.
+    pub async fn wait<T>(&self, object_ref: ObjectRef<T>, timeout: Duration) -> Result<T>
+    where
+        T: DeserializeOwned + 'static,
+    {
+        let deadline = Instant::now() + timeout;
+        let mut delay = Duration::from_millis(2);
+        loop {
+            match self.get(object_ref).await {
+                Ok(value) => return Ok(value),
+                Err(error @ MiniRayError::TaskFailed(_)) => return Err(error),
+                Err(error) if Instant::now() >= deadline => {
+                    return Err(MiniRayError::Transport(format!(
+                        "timed out after {timeout:?} waiting for {}: {error}",
+                        object_ref.id()
+                    )))
+                }
+                Err(_) => {
+                    tokio::time::sleep(delay).await;
+                    delay = (delay * 2).min(Duration::from_millis(50));
+                }
+            }
+        }
+    }
+
+    /// Read the head's replica registry (empty `model` lists every model).
+    pub async fn list_replicas(&self, model: &str) -> Result<Vec<RegisteredReplica>> {
+        let response = self
+            .inner
+            .lock()
+            .await
+            .list_replicas(ListReplicasRequest {
+                model: model.to_string(),
+            })
+            .await
+            .map_err(status_error)?
+            .into_inner();
+        response
+            .replicas
+            .into_iter()
+            .map(RegisteredReplica::from_wire)
+            .collect()
+    }
+}
+
+impl RegisteredReplica {
+    fn from_wire(entry: ReplicaEntry) -> Result<Self> {
+        use mini_ray_core::serving::ReplicaStatus;
+        use mini_ray_proto::miniray::v1::ReplicaStatus as Wire;
+        let report = entry
+            .report
+            .ok_or_else(|| MiniRayError::Decode("replica entry without report".to_string()))?;
+        let status = match Wire::try_from(report.status) {
+            Ok(Wire::Ready) => ReplicaStatus::Ready,
+            Ok(Wire::Stopped) => ReplicaStatus::Stopped,
+            _ => ReplicaStatus::Failed,
+        };
+        Ok(Self {
+            actor_id: ActorId::from_string(&report.actor_id)?,
+            worker_id: entry.worker_id,
+            replica_id: report.replica_id,
+            model: report.model,
+            status,
+            pid: report.pid,
+            requests_completed: report.requests_completed,
+            requests_failed: report.requests_failed,
+            tokens_generated: report.tokens_generated,
+        })
     }
 }
 

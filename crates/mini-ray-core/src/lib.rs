@@ -1,3 +1,5 @@
+pub mod serving;
+
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::marker::PhantomData;
 use std::time::Duration;

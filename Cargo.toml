@@ -50,5 +50,8 @@ path = "crates/mini-ray-runtime"
 [workspace.dependencies.mini-ray-head]
 path = "crates/mini-ray-head"
 
+[workspace.dependencies.mini-ray-launcher]
+path = "crates/mini-ray-launcher"
+
 [workspace.dependencies.mini-ray-client]
 path = "crates/mini-ray-client"

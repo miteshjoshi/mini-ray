@@ -1,11 +1,16 @@
 //! Worker process loop and task execution.
 
+#[cfg(unix)]
+pub mod replica_actor;
+
 use mini_ray_core::{MiniRayError, Result, WorkerId};
 use mini_ray_proto::miniray::v1::{
     head_client::HeadClient, CompleteTaskRequest, FailTaskRequest, GetObjectRequest,
-    HeartbeatRequest, PollTaskRequest, RegisterWorkerRequest, TaskLease, UnregisterWorkerRequest,
+    HeartbeatRequest, PollTaskRequest, RegisterWorkerRequest, ReplicaReport, TaskLease,
+    UnregisterWorkerRequest,
 };
 use mini_ray_runtime::{ActorInstanceStore, ActorRegistry, TaskRegistry};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{
@@ -71,6 +76,27 @@ pub struct ResourceSample {
     pub disk_pressure: ResourcePressure,
 }
 
+/// Model replicas hosted on this worker, keyed by actor id. Replica actors write it; the
+/// heartbeat sends a full snapshot to the head's replica registry.
+#[derive(Debug, Clone, Default)]
+pub struct ReplicaBoard(Arc<std::sync::Mutex<BTreeMap<String, ReplicaReport>>>);
+
+impl ReplicaBoard {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn update(&self, report: ReplicaReport) {
+        let mut reports = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
+        reports.insert(report.actor_id.clone(), report);
+    }
+
+    pub fn snapshot(&self) -> Vec<ReplicaReport> {
+        let reports = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
+        reports.values().cloned().collect()
+    }
+}
+
 #[derive(Debug)]
 pub struct Worker {
     worker_id: WorkerId,
@@ -81,6 +107,7 @@ pub struct Worker {
     client: HeadClient<Channel>,
     running_tasks: Arc<AtomicU32>,
     queued_tasks: Arc<AtomicU32>,
+    replica_board: ReplicaBoard,
 }
 
 impl Worker {
@@ -105,8 +132,16 @@ impl Worker {
             client,
             running_tasks: Arc::new(AtomicU32::new(0)),
             queued_tasks: Arc::new(AtomicU32::new(0)),
+            replica_board: ReplicaBoard::new(),
         };
         Ok(worker)
+    }
+
+    /// Report replicas from this board in heartbeats. Pass the same board to
+    /// `replica_actor::register_replica_actor`.
+    pub fn with_replica_board(mut self, board: ReplicaBoard) -> Self {
+        self.replica_board = board;
+        self
     }
 
     pub fn worker_id(&self) -> WorkerId {
@@ -131,6 +166,7 @@ impl Worker {
                 &self.config.pressure_path,
                 &self.running_tasks,
                 &self.queued_tasks,
+                &self.replica_board,
             ))
             .await
             .map_err(status_error)?;
@@ -212,6 +248,7 @@ impl Worker {
             self.config.heartbeat_interval,
             self.running_tasks.clone(),
             self.queued_tasks.clone(),
+            self.replica_board.clone(),
         ));
         let shutdown = tokio::signal::ctrl_c();
         tokio::pin!(shutdown);
@@ -325,6 +362,7 @@ async fn run_heartbeat_loop(
     heartbeat_interval: Duration,
     running_tasks: Arc<AtomicU32>,
     queued_tasks: Arc<AtomicU32>,
+    replica_board: ReplicaBoard,
 ) -> Result<()> {
     let mut heartbeat = tokio::time::interval(heartbeat_interval);
     loop {
@@ -335,6 +373,7 @@ async fn run_heartbeat_loop(
                 &pressure_path,
                 &running_tasks,
                 &queued_tasks,
+                &replica_board,
             ))
             .await
             .map_err(status_error)?;
@@ -346,6 +385,7 @@ fn build_heartbeat_request(
     pressure_path: &PathBuf,
     running_tasks: &AtomicU32,
     queued_tasks: &AtomicU32,
+    replica_board: &ReplicaBoard,
 ) -> HeartbeatRequest {
     let resources = sample_resources(pressure_path.clone());
     HeartbeatRequest {
@@ -358,6 +398,7 @@ fn build_heartbeat_request(
         disk_used_bytes: resources.disk_used_bytes,
         disk_total_bytes: resources.disk_total_bytes,
         disk_pressure: resources.disk_pressure.as_wire(),
+        replicas: replica_board.snapshot(),
     }
 }
 
@@ -752,10 +793,42 @@ mod tests {
             &PathBuf::from("."),
             &running_tasks,
             &queued_tasks,
+            &ReplicaBoard::new(),
         );
 
         assert_eq!(request.running, 2);
         assert_eq!(request.queued, 3);
+        assert!(request.replicas.is_empty());
+    }
+
+    #[test]
+    fn heartbeat_request_carries_replica_snapshot() {
+        let board = ReplicaBoard::new();
+        for (actor_id, status) in [("b", 1), ("a", 2), ("b", 2)] {
+            board.update(ReplicaReport {
+                actor_id: actor_id.to_string(),
+                model: "m".to_string(),
+                status,
+                ..Default::default()
+            });
+        }
+        let request = build_heartbeat_request(
+            WorkerId::new(),
+            &PathBuf::from("."),
+            &AtomicU32::new(0),
+            &AtomicU32::new(0),
+            &board,
+        );
+        let reports: Vec<(&str, i32)> = request
+            .replicas
+            .iter()
+            .map(|report| (report.actor_id.as_str(), report.status))
+            .collect();
+        assert_eq!(
+            reports,
+            vec![("a", 2), ("b", 2)],
+            "one entry per actor, latest wins"
+        );
     }
 
     #[test]

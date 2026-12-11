@@ -16,6 +16,31 @@ struct Args {
     head: String,
     #[arg(long, default_value_t = 1)]
     slots: u32,
+    /// Host `LlmReplica` actors using this replica script (for example
+    /// python/mini_ray_worker/replica_worker.py).
+    #[arg(long)]
+    replica_script: Option<std::path::PathBuf>,
+    /// Python interpreter used for replica processes.
+    #[arg(long, default_value = "python3")]
+    replica_python: std::path::PathBuf,
+    /// Directory for per-replica stdout/stderr logs.
+    #[arg(long)]
+    replica_output: Option<std::path::PathBuf>,
+    /// Extra argument passed to the replica script (repeatable), e.g.
+    /// --replica-arg=--engine --replica-arg=vllm --replica-arg=--engine-arg
+    /// --replica-arg=gpu_memory_utilization=0.85
+    #[arg(long = "replica-arg", allow_hyphen_values = true)]
+    replica_args: Vec<String>,
+    /// Environment variable for replica processes as KEY=VALUE (repeatable), e.g.
+    /// CUDA_VISIBLE_DEVICES=0
+    #[arg(long = "replica-env")]
+    replica_env: Vec<String>,
+    /// Seconds allowed for a replica to start and load its model.
+    #[arg(long, default_value_t = 600)]
+    replica_startup_timeout: u64,
+    /// Seconds allowed for one generate request.
+    #[arg(long, default_value_t = 300)]
+    replica_request_timeout: u64,
 }
 
 #[tokio::main]
@@ -36,11 +61,55 @@ async fn main() -> Result<()> {
         },
     )?;
 
+    let replica_board = mini_ray_worker::ReplicaBoard::new();
+    if let Some(script) = args.replica_script {
+        #[cfg(unix)]
+        {
+            let output = args
+                .replica_output
+                .unwrap_or_else(|| std::env::temp_dir().join("mini-ray-replicas"));
+            let mut host = mini_ray_worker::replica_actor::ReplicaHostConfig::new(
+                args.replica_python,
+                script,
+                output,
+            );
+            host.script_args = args.replica_args.into_iter().map(Into::into).collect();
+            for pair in args.replica_env {
+                let (key, value) = pair.split_once('=').ok_or_else(|| {
+                    mini_ray_core::MiniRayError::TaskFailed(format!(
+                        "--replica-env expects KEY=VALUE, got {pair}"
+                    ))
+                })?;
+                host.env.push((key.into(), value.into()));
+            }
+            host.startup_timeout = std::time::Duration::from_secs(args.replica_startup_timeout);
+            host.request_timeout = std::time::Duration::from_secs(args.replica_request_timeout);
+            mini_ray_worker::replica_actor::register_replica_actor(
+                &mut actor_registry,
+                host,
+                replica_board.clone(),
+            )?;
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (
+                script,
+                args.replica_python,
+                args.replica_output,
+                args.replica_args,
+            );
+            return Err(mini_ray_core::MiniRayError::TaskFailed(
+                "replica hosting is Unix-only".to_string(),
+            ));
+        }
+    }
+
     let worker = Worker::connect_with_actors(
         WorkerConfig::new(args.head, args.slots),
         registry,
         actor_registry,
     )
-    .await?;
+    .await?
+    .with_replica_board(replica_board);
     worker.run().await
 }

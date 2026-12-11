@@ -13,4 +13,5 @@ uuid.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 getrandom = "0.2"
+libc = "0.2"
 tempfile = "=3.10.1"

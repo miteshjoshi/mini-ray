@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use uuid::Uuid;
 
-const POLL_INTERVAL: Duration = Duration::from_millis(5);
+pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(5);
 
 #[derive(Debug, Clone)]
 pub struct LauncherConfig {
@@ -149,14 +149,7 @@ impl Launcher {
         let listener = UnixListener::bind(&socket_path)?;
         fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600))?;
         listener.set_nonblocking(true)?;
-        let mut random = [0u8; 32];
-        getrandom::getrandom(&mut random).map_err(|_| LaunchError::Random)?;
-        let mut token = String::with_capacity(64);
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        for byte in random {
-            token.push(char::from(HEX[(byte >> 4) as usize]));
-            token.push(char::from(HEX[(byte & 0x0f) as usize]));
-        }
+        let token = launch_token().ok_or(LaunchError::Random)?;
 
         let child = Command::new(python)
             .arg("-u")
@@ -346,15 +339,28 @@ impl Launcher {
     }
 }
 
-fn deadline(duration: Duration) -> Result<Instant, LaunchError> {
+/// 64 lowercase hex characters from the OS random source.
+pub(crate) fn launch_token() -> Option<String> {
+    let mut random = [0u8; 32];
+    getrandom::getrandom(&mut random).ok()?;
+    let mut token = String::with_capacity(64);
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for byte in random {
+        token.push(char::from(HEX[(byte >> 4) as usize]));
+        token.push(char::from(HEX[(byte & 0x0f) as usize]));
+    }
+    Some(token)
+}
+
+pub(crate) fn deadline(duration: Duration) -> Result<Instant, LaunchError> {
     Instant::now()
         .checked_add(duration)
         .ok_or(LaunchError::Configuration("timeout is too large"))
 }
 
-struct ChildGuard(Child);
+pub(crate) struct ChildGuard(pub(crate) Child);
 impl ChildGuard {
-    fn stop(&mut self) -> io::Result<()> {
+    pub(crate) fn stop(&mut self) -> io::Result<()> {
         if self.0.try_wait()?.is_some() {
             return Ok(());
         }
@@ -375,14 +381,14 @@ impl Drop for ChildGuard {
 
 /// Bounded nonblocking I/O for the one-child fixture milestone. Idle reads use
 /// the phase deadline; the shorter total frame budget starts on the first byte.
-struct DeadlineStream<'a> {
+pub(crate) struct DeadlineStream<'a> {
     stream: &'a UnixStream,
     deadline: Instant,
     frame_timeout: Duration,
     started: bool,
 }
 impl<'a> DeadlineStream<'a> {
-    fn new(stream: &'a UnixStream, deadline: Instant, frame_timeout: Duration) -> Self {
+    pub(crate) fn new(stream: &'a UnixStream, deadline: Instant, frame_timeout: Duration) -> Self {
         Self {
             stream,
             deadline,

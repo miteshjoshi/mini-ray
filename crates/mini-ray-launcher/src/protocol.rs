@@ -221,6 +221,22 @@ impl Envelope {
 /// Clean EOF before a header is None. Partial header/body EOF is always an error.
 /// Blocking/deadline behavior is supplied by the reader, not by this pure codec.
 pub fn read_frame(reader: &mut impl Read) -> Result<Option<Envelope>, ProtocolError> {
+    let Some(body) = read_frame_body(reader)? else {
+        return Ok(None);
+    };
+    let envelope: Envelope = serde_json::from_slice(&body).map_err(|_| ProtocolError::Schema)?;
+    envelope.validate()?;
+    Ok(Some(envelope))
+}
+
+pub fn write_frame(writer: &mut impl Write, envelope: &Envelope) -> Result<(), ProtocolError> {
+    envelope.validate()?;
+    let body = serde_json::to_vec(envelope).map_err(|_| ProtocolError::Schema)?;
+    write_frame_body(writer, &body)
+}
+
+/// Length-prefixed framing shared by the training and serving conversations.
+pub fn read_frame_body(reader: &mut impl Read) -> Result<Option<Vec<u8>>, ProtocolError> {
     let mut header = [0; 4];
     loop {
         match reader.read(&mut header[..1]) {
@@ -237,18 +253,14 @@ pub fn read_frame(reader: &mut impl Read) -> Result<Option<Envelope>, ProtocolEr
     }
     let mut body = vec![0; length as usize];
     reader.read_exact(&mut body)?;
-    let envelope: Envelope = serde_json::from_slice(&body).map_err(|_| ProtocolError::Schema)?;
-    envelope.validate()?;
-    Ok(Some(envelope))
+    Ok(Some(body))
 }
 
-pub fn write_frame(writer: &mut impl Write, envelope: &Envelope) -> Result<(), ProtocolError> {
-    envelope.validate()?;
-    let body = serde_json::to_vec(envelope).map_err(|_| ProtocolError::Schema)?;
+pub fn write_frame_body(writer: &mut impl Write, body: &[u8]) -> Result<(), ProtocolError> {
     if body.is_empty() || body.len() > MAX_FRAME_BYTES {
         return Err(ProtocolError::FrameLength(body.len() as u32));
     }
     writer.write_all(&(body.len() as u32).to_be_bytes())?;
-    writer.write_all(&body)?;
+    writer.write_all(body)?;
     Ok(())
 }
