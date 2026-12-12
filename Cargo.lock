@@ -635,6 +635,7 @@ dependencies = [
  "mini-ray-proto",
  "mini-ray-runtime",
  "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "tonic",

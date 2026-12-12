@@ -20,4 +20,5 @@ mini-ray-launcher.workspace = true
 mini-ray-client.workspace = true
 mini-ray-head.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 tempfile = "=3.10.1"

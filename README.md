@@ -39,6 +39,13 @@ The scheduler tracks object availability and internal task dependency references
 
 See [docs/architecture.md](docs/architecture.md) for task, actor, worker, and metadata cleanup behavior.
 
+The [real-process benchmark harness](docs/benchmarks.md) measured median throughput of
+80.3 tasks/sec with default 100 ms polling and 800.4 tasks/sec with 10 ms polling
+on an Apple M1 (two workers, four slots each, concurrency 32, release build).
+In-flight task recovery after worker death took 9.90 seconds median with the default
+10-second heartbeat timeout. These are local tiny-task measurements; see the report
+for latency distributions, trial ranges, and reproduction commands.
+
 ## LLM Serving
 
 mini-ray can host a persistent LLM replica as an `LlmReplica` actor. The replica loads a model once in a long-lived Python process and serves repeated generate requests over a private socket, with a lifecycle that separates request failures from replica failures. Engines are pluggable: a deterministic echo fixture for tests and a vLLM adapter (`--engine vllm`), built so SGLang can be added the same way. A `ReplicaPool` router discovers ready replicas through the head's replica registry, sends requests round-robin, and fails over to another replica when one dies. Client streaming, load telemetry, and token-aware scheduling are next.
