@@ -227,6 +227,8 @@ pub struct TaskSpec {
     pub actor_sequence: Option<u64>,
     pub max_retries: u32,
     pub attempt: u32,
+    /// Assigned by the scheduler on every lease, including steals without a retry.
+    pub assignment_id: u64,
 }
 
 impl TaskSpec {
@@ -245,6 +247,7 @@ impl TaskSpec {
             actor_sequence: None,
             max_retries: 1,
             attempt: 0,
+            assignment_id: 0,
         }
     }
 }

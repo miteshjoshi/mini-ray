@@ -11,6 +11,7 @@ service Head {
   rpc RegisterWorker(RegisterWorkerRequest) returns (RegisterWorkerResponse);
   rpc UnregisterWorker(UnregisterWorkerRequest) returns (UnregisterWorkerResponse);
   rpc PollTask(PollTaskRequest) returns (PollTaskResponse);
+  rpc StartTask(StartTaskRequest) returns (StartTaskResponse);
   rpc CompleteTask(CompleteTaskRequest) returns (CompleteTaskResponse);
   rpc FailTask(FailTaskRequest) returns (FailTaskResponse);
   rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
@@ -81,6 +82,7 @@ message TaskLease {
   string actor_type = 7;
   string method_id = 8;
   repeated string constructor_dependencies = 9;
+  uint64 assignment_id = 10;
 }
 
 message RegisterWorkerRequest {
@@ -107,11 +109,23 @@ message PollTaskResponse {
   repeated TaskLease tasks = 1;
 }
 
+// A queued lease can be stolen. Execute only after an accepted start.
+message StartTaskRequest {
+  string worker_id = 1;
+  string task_id = 2;
+  uint64 assignment_id = 3;
+}
+
+message StartTaskResponse {
+  bool accepted = 1;
+}
+
 message CompleteTaskRequest {
   string worker_id = 1;
   string task_id = 2;
   string output_id = 3;
   bytes data = 4;
+  uint64 assignment_id = 5;
 }
 
 message CompleteTaskResponse {}
@@ -120,6 +134,7 @@ message FailTaskRequest {
   string worker_id = 1;
   string task_id = 2;
   string error = 3;
+  uint64 assignment_id = 4;
 }
 
 message FailTaskResponse {}

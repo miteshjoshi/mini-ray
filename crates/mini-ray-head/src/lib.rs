@@ -8,9 +8,9 @@ use mini_ray_proto::miniray::v1::{
     FailTaskRequest, FailTaskResponse, GetObjectRequest, GetObjectResponse, HeartbeatRequest,
     HeartbeatResponse, ListReplicasRequest, ListReplicasResponse, PollTaskRequest,
     PollTaskResponse, PutObjectRequest, PutObjectResponse, RegisterWorkerRequest,
-    RegisterWorkerResponse, ReplicaEntry, ReplicaReport, ReplicaStatus, SubmitActorTaskRequest,
-    SubmitActorTaskResponse, SubmitTaskRequest, SubmitTaskResponse, TaskLease,
-    UnregisterWorkerRequest, UnregisterWorkerResponse,
+    RegisterWorkerResponse, ReplicaEntry, ReplicaReport, ReplicaStatus, StartTaskRequest,
+    StartTaskResponse, SubmitActorTaskRequest, SubmitActorTaskResponse, SubmitTaskRequest,
+    SubmitTaskResponse, TaskLease, UnregisterWorkerRequest, UnregisterWorkerResponse,
 };
 use mini_ray_scheduler::{ResourcePressure, Scheduler, WorkerExpiry, WorkerResourceUsage};
 use std::collections::HashMap;
@@ -31,11 +31,16 @@ pub struct MetadataCleanupReport {
 #[derive(Debug, Clone)]
 pub struct HeadService {
     object_store: InMemoryObjectStore,
-    scheduler: Arc<Mutex<Scheduler>>,
-    actors: Arc<Mutex<HashMap<ActorId, ActorRecord>>>,
-    actor_tasks: Arc<Mutex<HashMap<TaskId, ActorTaskLeaseMeta>>>,
-    /// Replica registry: the latest heartbeat snapshot of model replicas per worker.
-    replicas: Arc<Mutex<HashMap<WorkerId, Vec<ReplicaReport>>>>,
+    state: Arc<Mutex<HeadState>>,
+}
+
+// A poll must see the whole actor submission or recovery, including lease metadata.
+#[derive(Debug)]
+struct HeadState {
+    scheduler: Scheduler,
+    actors: HashMap<ActorId, ActorRecord>,
+    actor_tasks: HashMap<TaskId, ActorTaskLeaseMeta>,
+    replicas: HashMap<WorkerId, Vec<ReplicaReport>>,
 }
 
 #[derive(Debug, Clone)]
@@ -47,10 +52,7 @@ struct ActorRecord {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ActorState {
-    Alive {
-        owner_worker: Option<WorkerId>,
-        restarts: u32,
-    },
+    Alive { restarts: u32 },
     Failed(String),
 }
 
@@ -67,10 +69,12 @@ impl HeadService {
     pub fn new(object_store: InMemoryObjectStore, scheduler: Scheduler) -> Self {
         Self {
             object_store,
-            scheduler: Arc::new(Mutex::new(scheduler)),
-            actors: Arc::new(Mutex::new(HashMap::new())),
-            actor_tasks: Arc::new(Mutex::new(HashMap::new())),
-            replicas: Arc::new(Mutex::new(HashMap::new())),
+            state: Arc::new(Mutex::new(HeadState {
+                scheduler,
+                actors: HashMap::new(),
+                actor_tasks: HashMap::new(),
+                replicas: HashMap::new(),
+            })),
         }
     }
 
@@ -83,17 +87,16 @@ impl HeadService {
     }
 
     pub async fn actor_count(&self) -> usize {
-        self.actors.lock().await.len()
+        self.state.lock().await.actors.len()
     }
 
     /// Returns scheduler retry/failure decisions; actor recovery may fail additional tasks.
     pub async fn cleanup_expired_workers(&self) -> Vec<WorkerExpiry> {
-        let expiries = self.scheduler.lock().await.expire_workers();
-        let expired_workers: Vec<WorkerId> =
-            expiries.iter().map(|expiry| expiry.worker_id).collect();
-        self.recover_actors_owned_by(&expired_workers, "worker heartbeat expired")
-            .await;
-        self.forget_replicas(&expired_workers).await;
+        let mut state = self.state.lock().await;
+        let expiries = state.scheduler.expire_workers();
+        for expiry in &expiries {
+            state.recover_actors(expiry, "worker heartbeat expired");
+        }
         expiries
     }
 
@@ -101,15 +104,14 @@ impl HeadService {
         &self,
         retain_terminal_tasks: usize,
     ) -> MetadataCleanupReport {
-        let cleaned_tasks = self
+        let mut state = self.state.lock().await;
+        let cleaned_tasks = state
             .scheduler
-            .lock()
-            .await
             .cleanup_terminal_tasks(retain_terminal_tasks);
 
         let mut actor_task_metadata_removed = 0;
         {
-            let mut actor_tasks = self.actor_tasks.lock().await;
+            let actor_tasks = &mut state.actor_tasks;
             for cleaned in &cleaned_tasks {
                 if actor_tasks.remove(&cleaned.task_id).is_some() {
                     actor_task_metadata_removed += 1;
@@ -132,23 +134,9 @@ impl HeadService {
     }
 
     async fn remove_worker(&self, worker_id: WorkerId, reason: String) {
-        let removed = self
-            .scheduler
-            .lock()
-            .await
-            .remove_worker(worker_id, reason)
-            .is_some();
-        if removed {
-            self.recover_actors_owned_by(&[worker_id], "worker unregistered")
-                .await;
-            self.forget_replicas(&[worker_id]).await;
-        }
-    }
-
-    async fn forget_replicas(&self, worker_ids: &[WorkerId]) {
-        let mut replicas = self.replicas.lock().await;
-        for worker_id in worker_ids {
-            replicas.remove(worker_id);
+        let mut state = self.state.lock().await;
+        if let Some(expiry) = state.scheduler.remove_worker(worker_id, reason) {
+            state.recover_actors(&expiry, "worker unregistered");
         }
     }
 
@@ -156,8 +144,9 @@ impl HeadService {
     /// actor the head has already failed is reported as failed even if its worker's last
     /// snapshot still said ready.
     pub async fn list_replicas_for(&self, model: &str) -> Vec<ReplicaEntry> {
-        let snapshots = self.replicas.lock().await.clone();
-        let actors = self.actors.lock().await;
+        let state = self.state.lock().await;
+        let snapshots = state.replicas.clone();
+        let actors = &state.actors;
         let mut entries: Vec<ReplicaEntry> = snapshots
             .into_iter()
             .flat_map(|(worker_id, reports)| {
@@ -184,38 +173,28 @@ impl HeadService {
         });
         entries
     }
+}
 
-    async fn recover_actors_owned_by(&self, worker_ids: &[WorkerId], reason: &str) {
-        if worker_ids.is_empty() {
-            return;
-        }
-
+impl HeadState {
+    fn recover_actors(&mut self, expiry: &WorkerExpiry, reason: &str) {
+        self.replicas.remove(&expiry.worker_id);
         let mut failed_actors = Vec::new();
-        {
-            let mut actors = self.actors.lock().await;
-            for actor in actors.values_mut() {
-                let ActorState::Alive {
-                    owner_worker,
-                    restarts,
-                } = &mut actor.state
-                else {
-                    continue;
-                };
-
-                if !owner_worker.is_some_and(|owner| worker_ids.contains(&owner)) {
-                    continue;
-                }
-
+        for id in &expiry.released_actors {
+            let Some(actor) = self.actors.get_mut(id) else {
+                continue;
+            };
+            if let ActorState::Alive { restarts } = &mut actor.state {
                 if *restarts < actor.spec.max_restarts {
                     *restarts += 1;
-                    *owner_worker = None;
                 } else {
-                    let error = format!(
-                        "actor {} failed after exhausting {} restarts: {reason}",
-                        actor.spec.actor_id, actor.spec.max_restarts
-                    );
-                    actor.state = ActorState::Failed(error);
-                    failed_actors.push(actor.spec.actor_id);
+                    actor.state = ActorState::Failed(format!(
+                        "actor {id} failed after exhausting {} restarts: {reason}",
+                        actor.spec.max_restarts
+                    ));
+                    for input in &actor.spec.constructor_dependencies {
+                        self.scheduler.release_object(*input);
+                    }
+                    failed_actors.push(*id);
                 }
             }
         }
@@ -224,8 +203,8 @@ impl HeadService {
             return;
         }
 
-        let actor_tasks = self.actor_tasks.lock().await;
-        let failed_task_ids: Vec<TaskId> = actor_tasks
+        let failed_task_ids: Vec<TaskId> = self
+            .actor_tasks
             .iter()
             .filter_map(|(task_id, meta)| {
                 if failed_actors.contains(&meta.actor_id) {
@@ -235,9 +214,8 @@ impl HeadService {
                 }
             })
             .collect();
-        drop(actor_tasks);
 
-        self.scheduler.lock().await.fail_tasks(
+        self.scheduler.fail_tasks(
             &failed_task_ids,
             "actor restart budget exhausted".to_string(),
         );
@@ -274,8 +252,9 @@ impl Head for HeadService {
         let request = request.into_inner();
         let object_id = parse_object_id(&request.object_id)?;
 
+        let mut state = self.state.lock().await;
         self.object_store.put_bytes(object_id, request.data).await;
-        self.scheduler.lock().await.object_available(object_id);
+        state.scheduler.object_available(object_id);
 
         Ok(Response::new(PutObjectResponse {
             object_id: object_id.to_string(),
@@ -291,7 +270,7 @@ impl Head for HeadService {
             Ok(data) => data,
             Err(MiniRayError::MissingObject(_)) => {
                 if let Some((task_id, error)) =
-                    self.scheduler.lock().await.output_failure(object_id)
+                    self.state.lock().await.scheduler.output_failure(object_id)
                 {
                     return Err(Status::failed_precondition(format!(
                         "object {object_id} is unavailable because task {task_id} failed: {error}"
@@ -319,9 +298,10 @@ impl Head for HeadService {
         spec.max_retries = request.max_retries;
         let task_id = spec.task_id;
 
-        self.scheduler
+        self.state
             .lock()
             .await
+            .scheduler
             .submit(spec)
             .map_err(status_from_error)?;
 
@@ -345,14 +325,22 @@ impl Head for HeadService {
             max_restarts: request.max_restarts,
         };
 
-        self.actors.lock().await.insert(
+        let mut state = self.state.lock().await;
+        if state.actors.contains_key(&actor_id) {
+            return Err(Status::already_exists(format!(
+                "actor {actor_id} already exists"
+            )));
+        }
+        // The worker fetches these on every method, including after a restart.
+        // Keep one reference even between calls, until the actor permanently fails.
+        for input in &spec.constructor_dependencies {
+            state.scheduler.retain_object(*input);
+        }
+        state.actors.insert(
             actor_id,
             ActorRecord {
                 spec,
-                state: ActorState::Alive {
-                    owner_worker: None,
-                    restarts: 0,
-                },
+                state: ActorState::Alive { restarts: 0 },
                 next_actor_sequence: 0,
             },
         );
@@ -370,37 +358,25 @@ impl Head for HeadService {
         let actor_id = parse_actor_id(&request.actor_id)?;
         let output_id = parse_object_id(&request.output_id)?;
         let method_dependencies = parse_object_ids(request.dependencies)?;
-        let (owner_worker, actor_type, constructor_dependencies, actor_sequence) = {
-            let mut actors = self.actors.lock().await;
-            let actor = actors
-                .get_mut(&actor_id)
-                .ok_or_else(|| Status::not_found(format!("actor {actor_id} was not found")))?;
-            let owner_worker = match &actor.state {
-                ActorState::Alive { owner_worker, .. } => *owner_worker,
-                ActorState::Failed(error) => {
-                    return Err(Status::failed_precondition(error.clone()));
-                }
-            };
-            let actor_sequence = actor.next_actor_sequence;
-            actor.next_actor_sequence += 1;
-            (
-                owner_worker,
-                actor.spec.actor_type.clone(),
-                actor.spec.constructor_dependencies.clone(),
-                actor_sequence,
-            )
-        };
-
-        let mut scheduling_dependencies = method_dependencies.clone();
-        if owner_worker.is_none() {
-            scheduling_dependencies.extend(constructor_dependencies.iter().copied());
+        let mut state = self.state.lock().await;
+        let actor = state
+            .actors
+            .get_mut(&actor_id)
+            .ok_or_else(|| Status::not_found(format!("actor {actor_id} was not found")))?;
+        if let ActorState::Failed(error) = &actor.state {
+            return Err(Status::failed_precondition(error.clone()));
         }
+        let actor_sequence = actor.next_actor_sequence;
+        actor.next_actor_sequence += 1;
+        let actor_type = actor.spec.actor_type.clone();
+        let constructor_dependencies = actor.spec.constructor_dependencies.clone();
+        let mut scheduling_dependencies = method_dependencies.clone();
+        scheduling_dependencies.extend(constructor_dependencies.iter().copied());
         let mut spec = TaskSpec::new(
             format!("actor:{actor_id}:{actor_type}:{}", request.method_id),
             scheduling_dependencies,
             output_id,
         );
-        spec.target_worker = owner_worker;
         spec.actor_id = Some(actor_id);
         spec.actor_sequence = Some(actor_sequence);
         spec.max_retries = request.max_retries;
@@ -414,12 +390,8 @@ impl Head for HeadService {
             constructor_dependencies,
         };
 
-        self.scheduler
-            .lock()
-            .await
-            .submit(spec)
-            .map_err(status_from_error)?;
-        self.actor_tasks.lock().await.insert(task_id, actor_task);
+        state.scheduler.submit(spec).map_err(status_from_error)?;
+        state.actor_tasks.insert(task_id, actor_task);
 
         Ok(Response::new(SubmitActorTaskResponse {
             task_id: task_id.to_string(),
@@ -433,9 +405,10 @@ impl Head for HeadService {
     ) -> std::result::Result<Response<RegisterWorkerResponse>, Status> {
         let request = request.into_inner();
         let worker_id = parse_worker_id(&request.worker_id)?;
-        self.scheduler
+        self.state
             .lock()
             .await
+            .scheduler
             .register_worker(worker_id, request.slots as usize);
 
         Ok(Response::new(RegisterWorkerResponse {
@@ -461,30 +434,36 @@ impl Head for HeadService {
         let request = request.into_inner();
         let worker_id = parse_worker_id(&request.worker_id)?;
         self.cleanup_expired_workers().await;
-        let leased_specs = self
+        let mut state = self.state.lock().await;
+        let leased_specs = state
             .scheduler
-            .lock()
-            .await
             .lease_tasks(worker_id, request.capacity as usize)
             .map_err(status_from_error)?;
         let mut tasks = Vec::with_capacity(leased_specs.len());
         for spec in leased_specs {
-            let task_id = spec.task_id;
-            let actor_meta = self.actor_tasks.lock().await.get(&task_id).cloned();
-            if let Some(meta) = &actor_meta {
-                let mut actors = self.actors.lock().await;
-                if let Some(actor) = actors.get_mut(&meta.actor_id) {
-                    if let ActorState::Alive { owner_worker, .. } = &mut actor.state {
-                        if owner_worker.is_none() {
-                            *owner_worker = Some(worker_id);
-                        }
-                    }
-                }
-            }
+            let actor_meta = state.actor_tasks.get(&spec.task_id).cloned();
             tasks.push(task_lease_from_spec(spec, actor_meta));
         }
 
         Ok(Response::new(PollTaskResponse { tasks }))
+    }
+
+    async fn start_task(
+        &self,
+        request: Request<StartTaskRequest>,
+    ) -> std::result::Result<Response<StartTaskResponse>, Status> {
+        let request = request.into_inner();
+        let worker = parse_worker_id(&request.worker_id)?;
+        let task = parse_task_id(&request.task_id)?;
+        // A lost lease is an expected outcome of work stealing.
+        let accepted = self
+            .state
+            .lock()
+            .await
+            .scheduler
+            .mark_running(worker, task, request.assignment_id)
+            .is_ok();
+        Ok(Response::new(StartTaskResponse { accepted }))
     }
 
     async fn complete_task(
@@ -496,13 +475,15 @@ impl Head for HeadService {
         let task_id = parse_task_id(&request.task_id)?;
         let output_id = parse_object_id(&request.output_id)?;
 
-        let mut scheduler = self.scheduler.lock().await;
-        scheduler
-            .validate_task_owner(worker_id, task_id)
+        let mut state = self.state.lock().await;
+        state
+            .scheduler
+            .validate_completion(worker_id, task_id, request.assignment_id, output_id)
             .map_err(status_from_error)?;
         self.object_store.put_bytes(output_id, request.data).await;
-        scheduler
-            .complete(worker_id, task_id, output_id)
+        state
+            .scheduler
+            .complete(worker_id, task_id, request.assignment_id, output_id)
             .map_err(status_from_error)?;
 
         Ok(Response::new(CompleteTaskResponse {}))
@@ -516,10 +497,11 @@ impl Head for HeadService {
         let worker_id = parse_worker_id(&request.worker_id)?;
         let task_id = parse_task_id(&request.task_id)?;
 
-        self.scheduler
+        self.state
             .lock()
             .await
-            .fail(worker_id, task_id, request.error)
+            .scheduler
+            .fail(worker_id, task_id, request.assignment_id, request.error)
             .map_err(status_from_error)?;
 
         Ok(Response::new(FailTaskResponse {}))
@@ -531,18 +513,18 @@ impl Head for HeadService {
     ) -> std::result::Result<Response<HeartbeatResponse>, Status> {
         let request = request.into_inner();
         let worker_id = parse_worker_id(&request.worker_id)?;
-        let mut scheduler = self.scheduler.lock().await;
+        let mut state = self.state.lock().await;
         // Only registered workers may publish replicas, so expired workers cannot resurrect
         // stale registry entries.
-        if scheduler.worker_resource_usage(worker_id).is_some() {
-            let mut replicas = self.replicas.lock().await;
+        if state.scheduler.worker_resource_usage(worker_id).is_some() {
+            let replicas = &mut state.replicas;
             if request.replicas.is_empty() {
                 replicas.remove(&worker_id);
             } else {
                 replicas.insert(worker_id, request.replicas.clone());
             }
         }
-        scheduler.heartbeat_with_resources(
+        state.scheduler.heartbeat_with_resources(
             worker_id,
             WorkerResourceUsage {
                 running: request.running,
@@ -628,6 +610,7 @@ fn task_lease_from_spec(spec: TaskSpec, actor_meta: Option<ActorTaskLeaseMeta>) 
         dependencies,
         output_id: spec.output_id.to_string(),
         attempt: spec.attempt,
+        assignment_id: spec.assignment_id,
         actor_id,
         actor_type,
         method_id,
@@ -652,6 +635,20 @@ mod tests {
     use super::*;
     use mini_ray_core::{decode, encode};
     use mini_ray_scheduler::TaskState;
+
+    async fn start(service: &HeadService, worker: WorkerId, lease: &TaskLease) -> u64 {
+        let response = service
+            .start_task(Request::new(StartTaskRequest {
+                worker_id: worker.to_string(),
+                task_id: lease.task_id.clone(),
+                assignment_id: lease.assignment_id,
+            }))
+            .await
+            .unwrap()
+            .into_inner();
+        assert!(response.accepted);
+        lease.assignment_id
+    }
 
     #[tokio::test]
     async fn put_and_get_object_round_trip() {
@@ -791,16 +788,18 @@ mod tests {
             .await
             .unwrap()
             .into_inner();
-        service
+        let first_poll = service
             .poll_task(Request::new(PollTaskRequest {
                 worker_id: worker_id.to_string(),
                 capacity: 1,
             }))
             .await
-            .unwrap();
+            .unwrap()
+            .into_inner();
 
         service
             .complete_task(Request::new(CompleteTaskRequest {
+                assignment_id: start(&service, worker_id, &first_poll.tasks[0]).await,
                 worker_id: worker_id.to_string(),
                 task_id: submitted.task_id,
                 output_id: output_id.to_string(),
@@ -844,15 +843,17 @@ mod tests {
             .await
             .unwrap()
             .into_inner();
-        service
+        let first_poll = service
             .poll_task(Request::new(PollTaskRequest {
                 worker_id: worker_id.to_string(),
                 capacity: 1,
             }))
             .await
-            .unwrap();
+            .unwrap()
+            .into_inner();
         service
             .fail_task(Request::new(FailTaskRequest {
+                assignment_id: start(&service, worker_id, &first_poll.tasks[0]).await,
                 worker_id: worker_id.to_string(),
                 task_id: submitted.task_id,
                 error: "handler crashed".to_string(),
@@ -903,16 +904,18 @@ mod tests {
             .await
             .unwrap()
             .into_inner();
-        service
+        let first_poll = service
             .poll_task(Request::new(PollTaskRequest {
                 worker_id: owner.to_string(),
                 capacity: 1,
             }))
             .await
-            .unwrap();
+            .unwrap()
+            .into_inner();
 
         let err = service
             .complete_task(Request::new(CompleteTaskRequest {
+                assignment_id: start(&service, owner, &first_poll.tasks[0]).await,
                 worker_id: other.to_string(),
                 task_id: submitted.task_id,
                 output_id: output_id.to_string(),
@@ -1087,6 +1090,7 @@ mod tests {
 
         service
             .complete_task(Request::new(CompleteTaskRequest {
+                assignment_id: start(&service, owner, &first_poll.tasks[0]).await,
                 worker_id: owner.to_string(),
                 task_id: first.task_id,
                 output_id: first_output.to_string(),
@@ -1188,6 +1192,7 @@ mod tests {
 
         service
             .complete_task(Request::new(CompleteTaskRequest {
+                assignment_id: start(&service, worker_id, &first_poll.tasks[0]).await,
                 worker_id: worker_id.to_string(),
                 task_id: first.task_id,
                 output_id: first_output.to_string(),
@@ -1242,15 +1247,17 @@ mod tests {
             .await
             .unwrap()
             .into_inner();
-        service
+        let first_poll = service
             .poll_task(Request::new(PollTaskRequest {
                 worker_id: worker_id.to_string(),
                 capacity: 1,
             }))
             .await
-            .unwrap();
+            .unwrap()
+            .into_inner();
         service
             .complete_task(Request::new(CompleteTaskRequest {
+                assignment_id: start(&service, worker_id, &first_poll.tasks[0]).await,
                 worker_id: worker_id.to_string(),
                 task_id: submitted.task_id.clone(),
                 output_id: output_id.to_string(),
@@ -1260,7 +1267,7 @@ mod tests {
             .unwrap();
 
         let task_id = TaskId::from_string(&submitted.task_id).unwrap();
-        assert_eq!(service.actor_tasks.lock().await.len(), 1);
+        assert_eq!(service.state.lock().await.actor_tasks.len(), 1);
         assert!(service.object_store().contains(output_id).await);
 
         let report = service.cleanup_terminal_metadata(0).await;
@@ -1273,8 +1280,11 @@ mod tests {
                 objects_removed: 1,
             }
         );
-        assert_eq!(service.actor_tasks.lock().await.len(), 0);
-        assert_eq!(service.scheduler.lock().await.task_state(task_id), None);
+        assert_eq!(service.state.lock().await.actor_tasks.len(), 0);
+        assert_eq!(
+            service.state.lock().await.scheduler.task_state(task_id),
+            None
+        );
         assert!(!service.object_store().contains(output_id).await);
     }
 
@@ -1357,6 +1367,7 @@ mod tests {
 
         service
             .complete_task(Request::new(CompleteTaskRequest {
+                assignment_id: start(&service, worker_id, &first_poll.tasks[0]).await,
                 worker_id: worker_id.to_string(),
                 task_id: first.task_id,
                 output_id: first_output.to_string(),
@@ -1422,15 +1433,17 @@ mod tests {
             .await
             .unwrap()
             .into_inner();
-        service
+        let first_poll = service
             .poll_task(Request::new(PollTaskRequest {
                 worker_id: owner.to_string(),
                 capacity: 1,
             }))
             .await
-            .unwrap();
+            .unwrap()
+            .into_inner();
         service
             .complete_task(Request::new(CompleteTaskRequest {
+                assignment_id: start(&service, owner, &first_poll.tasks[0]).await,
                 worker_id: owner.to_string(),
                 task_id: first.task_id,
                 output_id: first_output.to_string(),
@@ -1536,7 +1549,7 @@ mod tests {
 
         let task_id = TaskId::from_string(&submitted.task_id).unwrap();
         assert!(matches!(
-            service.scheduler.lock().await.task_state(task_id),
+            service.state.lock().await.scheduler.task_state(task_id),
             Some(TaskState::Failed(_))
         ));
 
@@ -1587,15 +1600,21 @@ mod tests {
             }))
             .await
             .unwrap();
-        service.scheduler.lock().await.force_worker_last_heartbeat(
-            expired,
-            std::time::Instant::now() - Duration::from_secs(2),
-        );
+        service
+            .state
+            .lock()
+            .await
+            .scheduler
+            .force_worker_last_heartbeat(
+                expired,
+                std::time::Instant::now() - Duration::from_secs(2),
+            );
 
         let expiries = service.cleanup_expired_workers().await;
         assert_eq!(
             expiries,
             vec![WorkerExpiry {
+                released_actors: vec![],
                 worker_id: expired,
                 retried_tasks: vec![TaskId::from_string(&submitted.task_id).unwrap()],
                 failed_tasks: vec![],
@@ -1647,14 +1666,20 @@ mod tests {
             }))
             .await
             .unwrap();
-        service.scheduler.lock().await.force_worker_last_heartbeat(
-            expired,
-            std::time::Instant::now() - Duration::from_secs(60),
-        );
+        service
+            .state
+            .lock()
+            .await
+            .scheduler
+            .force_worker_last_heartbeat(
+                expired,
+                std::time::Instant::now() - Duration::from_secs(60),
+            );
 
         assert_eq!(
             service.cleanup_expired_workers().await,
             vec![WorkerExpiry {
+                released_actors: vec![],
                 worker_id: expired,
                 retried_tasks: vec![],
                 failed_tasks: vec![TaskId::from_string(&submitted.task_id).unwrap()],
@@ -1731,18 +1756,27 @@ mod tests {
             }))
             .await
             .unwrap();
-        service.scheduler.lock().await.force_worker_last_heartbeat(
-            owner,
-            std::time::Instant::now() - Duration::from_secs(60),
-        );
+        service
+            .state
+            .lock()
+            .await
+            .scheduler
+            .force_worker_last_heartbeat(
+                owner,
+                std::time::Instant::now() - Duration::from_secs(60),
+            );
 
         assert_eq!(service.cleanup_expired_workers().await.len(), 1);
         assert!(matches!(
-            service.actors.lock().await.get(&actor_id).unwrap().state,
-            ActorState::Alive {
-                owner_worker: None,
-                restarts: 1,
-            }
+            service
+                .state
+                .lock()
+                .await
+                .actors
+                .get(&actor_id)
+                .unwrap()
+                .state,
+            ActorState::Alive { restarts: 1 }
         ));
         let polled = service
             .poll_task(Request::new(PollTaskRequest {
@@ -1761,11 +1795,15 @@ mod tests {
         );
         assert_eq!(polled.tasks[0].attempt, 1);
         assert!(matches!(
-            service.actors.lock().await.get(&actor_id).unwrap().state,
-            ActorState::Alive {
-                owner_worker: Some(worker),
-                restarts: 1,
-            } if worker == replacement
+            service
+                .state
+                .lock()
+                .await
+                .actors
+                .get(&actor_id)
+                .unwrap()
+                .state,
+            ActorState::Alive { restarts: 1 }
         ));
         assert!(service.cleanup_expired_workers().await.is_empty());
     }
@@ -1819,16 +1857,21 @@ mod tests {
             .unwrap()
             .into_inner();
         assert_eq!(polled.tasks.len(), 1);
-        service.scheduler.lock().await.force_worker_last_heartbeat(
-            owner,
-            std::time::Instant::now() - Duration::from_secs(60),
-        );
+        service
+            .state
+            .lock()
+            .await
+            .scheduler
+            .force_worker_last_heartbeat(
+                owner,
+                std::time::Instant::now() - Duration::from_secs(60),
+            );
 
         service.cleanup_expired_workers().await;
         for task in submitted {
             let task_id = TaskId::from_string(&task.task_id).unwrap();
             assert!(matches!(
-                service.scheduler.lock().await.task_state(task_id),
+                service.state.lock().await.scheduler.task_state(task_id),
                 Some(TaskState::Failed(_))
             ));
             let error = service
@@ -1895,17 +1938,24 @@ mod tests {
         let cleanup_task = spawn_liveness_loop(service.clone(), Duration::from_millis(10));
         tokio::task::yield_now().await;
         assert_eq!(
-            service.scheduler.lock().await.task_state(task_id),
+            service.state.lock().await.scheduler.task_state(task_id),
             Some(TaskState::Leased(worker))
         );
-        service.scheduler.lock().await.force_worker_last_heartbeat(
-            worker,
-            std::time::Instant::now() - Duration::from_secs(60),
-        );
+        service
+            .state
+            .lock()
+            .await
+            .scheduler
+            .force_worker_last_heartbeat(
+                worker,
+                std::time::Instant::now() - Duration::from_secs(60),
+            );
 
         let result = tokio::time::timeout(Duration::from_secs(2), async {
             loop {
-                if service.scheduler.lock().await.task_state(task_id) == Some(TaskState::Ready) {
+                if service.state.lock().await.scheduler.task_state(task_id)
+                    == Some(TaskState::Ready)
+                {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(5)).await;
@@ -2072,9 +2122,10 @@ mod tests {
         )
         .await;
         service
-            .actors
+            .state
             .lock()
             .await
+            .actors
             .get_mut(&actor_id)
             .unwrap()
             .state = ActorState::Failed("worker lost".to_string());

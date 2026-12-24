@@ -27,6 +27,7 @@ pub struct ObjectRecord {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkerExpiry {
     pub worker_id: WorkerId,
+    pub released_actors: Vec<ActorId>,
     pub retried_tasks: Vec<TaskId>,
     pub failed_tasks: Vec<TaskId>,
 }
@@ -106,6 +107,8 @@ pub struct Scheduler {
     ready: VecDeque<TaskId>,
     objects: HashMap<ObjectId, ObjectRecord>,
     workers: HashMap<WorkerId, WorkerRecord>,
+    actor_owners: HashMap<ActorId, WorkerId>,
+    last_assignment: u64,
     heartbeat_timeout: Duration,
 }
 
@@ -117,11 +120,19 @@ impl Scheduler {
             ready: VecDeque::new(),
             objects: HashMap::new(),
             workers: HashMap::new(),
+            actor_owners: HashMap::new(),
+            last_assignment: 0,
             heartbeat_timeout,
         }
     }
 
     pub fn register_worker(&mut self, worker_id: WorkerId, slots: usize) {
+        // Re-registering must not discard outstanding leases or pressure data.
+        if let Some(worker) = self.workers.get_mut(&worker_id) {
+            worker.slots = slots.max(1);
+            worker.last_heartbeat = Instant::now();
+            return;
+        }
         self.workers.insert(
             worker_id,
             WorkerRecord {
@@ -174,14 +185,25 @@ impl Scheduler {
             self.retain_object(*dependency);
         }
 
-        let state = if self.dependencies_ready(&spec) {
+        let failed_input = spec
+            .dependencies
+            .iter()
+            .find(|input| !self.is_available(**input) && self.output_failure(**input).is_some());
+        let state = if let Some(input) = failed_input {
+            TaskState::Failed(format!("dependency {input} failed"))
+        } else if self.dependencies_ready(&spec) {
             self.ready.push_back(spec.task_id);
             TaskState::Ready
         } else {
             TaskState::Pending
         };
 
-        self.tasks.insert(spec.task_id, TaskRecord { spec, state });
+        let task_id = spec.task_id;
+        let failed = matches!(state, TaskState::Failed(_));
+        self.tasks.insert(task_id, TaskRecord { spec, state });
+        if failed {
+            self.record_terminal_task(task_id);
+        }
         Ok(())
     }
 
@@ -225,10 +247,9 @@ impl Scheduler {
             .slots
             .saturating_sub(worker.leased.len())
             .min(capacity);
-        let to_assign = available.max(steal_capacity(capacity, worker.leased.len()));
 
         let mut assigned = Vec::new();
-        for _ in 0..to_assign {
+        for _ in 0..available {
             let Some(task_id) = self
                 .pop_ready_for_worker(worker_id)
                 .or_else(|| self.steal_from_busiest(worker_id))
@@ -236,6 +257,11 @@ impl Scheduler {
                 break;
             };
             if let Some(record) = self.tasks.get_mut(&task_id) {
+                if let Some(actor) = record.spec.actor_id {
+                    self.actor_owners.entry(actor).or_insert(worker_id);
+                }
+                self.last_assignment += 1;
+                record.spec.assignment_id = self.last_assignment;
                 record.state = TaskState::Leased(worker_id);
                 assigned.push(record.spec.clone());
             }
@@ -247,12 +273,19 @@ impl Scheduler {
         Ok(assigned)
     }
 
-    pub fn mark_running(&mut self, worker_id: WorkerId, task_id: TaskId) -> Result<()> {
+    pub fn mark_running(
+        &mut self,
+        worker_id: WorkerId,
+        task_id: TaskId,
+        assignment_id: u64,
+    ) -> Result<()> {
         let record = self
             .tasks
             .get_mut(&task_id)
             .ok_or_else(|| MiniRayError::Scheduler(format!("unknown task {task_id}")))?;
-        if record.state != TaskState::Leased(worker_id) {
+        if record.state != TaskState::Leased(worker_id)
+            || record.spec.assignment_id != assignment_id
+        {
             return Err(MiniRayError::Scheduler(format!(
                 "task {task_id} is not leased to worker {worker_id}"
             )));
@@ -265,9 +298,10 @@ impl Scheduler {
         &mut self,
         worker_id: WorkerId,
         task_id: TaskId,
+        assignment_id: u64,
         output_id: ObjectId,
     ) -> Result<()> {
-        self.ensure_owned_by_worker(worker_id, task_id)?;
+        self.validate_completion(worker_id, task_id, assignment_id, output_id)?;
         self.remove_worker_lease(worker_id, task_id);
         if let Some(record) = self.tasks.get_mut(&task_id) {
             record.state = TaskState::Finished;
@@ -277,12 +311,30 @@ impl Scheduler {
         Ok(())
     }
 
-    pub fn validate_task_owner(&self, worker_id: WorkerId, task_id: TaskId) -> Result<()> {
-        self.ensure_owned_by_worker(worker_id, task_id)
+    pub fn validate_completion(
+        &self,
+        worker_id: WorkerId,
+        task_id: TaskId,
+        assignment_id: u64,
+        output_id: ObjectId,
+    ) -> Result<()> {
+        let record = self.running_assignment(worker_id, task_id, assignment_id)?;
+        if record.spec.output_id != output_id {
+            return Err(MiniRayError::Scheduler(format!(
+                "incorrect output for task {task_id}"
+            )));
+        }
+        Ok(())
     }
 
-    pub fn fail(&mut self, worker_id: WorkerId, task_id: TaskId, error: String) -> Result<()> {
-        self.ensure_owned_by_worker(worker_id, task_id)?;
+    pub fn fail(
+        &mut self,
+        worker_id: WorkerId,
+        task_id: TaskId,
+        assignment_id: u64,
+        error: String,
+    ) -> Result<()> {
+        self.running_assignment(worker_id, task_id, assignment_id)?;
         self.remove_worker_lease(worker_id, task_id);
         let record = self
             .tasks
@@ -392,7 +444,7 @@ impl Scheduler {
 
             let output_id = record.spec.output_id;
             let is_finished = matches!(record.state, TaskState::Finished);
-            if is_finished && self.object_ref_count(output_id) > 0 {
+            if self.object_ref_count(output_id) > 0 {
                 self.terminal_tasks.push_back(task_id);
                 continue;
             }
@@ -448,10 +500,19 @@ impl Scheduler {
         let worker = self.workers.remove(&worker_id)?;
         let mut expiry = WorkerExpiry {
             worker_id,
+            released_actors: Vec::new(),
             retried_tasks: Vec::new(),
             failed_tasks: Vec::new(),
         };
 
+        self.actor_owners.retain(|actor, owner| {
+            if *owner == worker_id {
+                expiry.released_actors.push(*actor);
+                false
+            } else {
+                true
+            }
+        });
         for record in self.tasks.values_mut() {
             if record.spec.target_worker == Some(worker_id) {
                 record.spec.target_worker = None;
@@ -478,17 +539,49 @@ impl Scheduler {
         Some(expiry)
     }
 
+    fn is_available(&self, id: ObjectId) -> bool {
+        self.objects.get(&id).is_some_and(|object| object.available)
+    }
+
     fn dependencies_ready(&self, spec: &TaskSpec) -> bool {
-        spec.dependencies.iter().all(|object_id| {
-            self.objects
-                .get(object_id)
-                .is_some_and(|object| object.available)
-        })
+        spec.dependencies.iter().all(|id| self.is_available(*id))
     }
 
     fn record_terminal_task(&mut self, task_id: TaskId) {
         self.terminal_tasks.push_back(task_id);
         self.release_task_dependencies(task_id);
+        let record = &self.tasks[&task_id];
+        if !matches!(record.state, TaskState::Failed(_)) {
+            return;
+        }
+        // Walk pending consumers iteratively. A retry is not terminal, and an
+        // explicitly supplied object can still satisfy future submissions.
+        let mut failed = VecDeque::from([record.spec.output_id]);
+        let mut waiting = HashMap::<ObjectId, Vec<TaskId>>::new();
+        for record in self
+            .tasks
+            .values()
+            .filter(|t| t.state == TaskState::Pending)
+        {
+            for input in &record.spec.dependencies {
+                waiting.entry(*input).or_default().push(record.spec.task_id);
+            }
+        }
+        while let Some(input) = failed.pop_front() {
+            if self.is_available(input) {
+                continue;
+            }
+            for task in waiting.remove(&input).unwrap_or_default() {
+                let record = self.tasks.get_mut(&task).unwrap();
+                if record.state != TaskState::Pending {
+                    continue;
+                }
+                record.state = TaskState::Failed(format!("dependency {input} failed"));
+                failed.push_back(record.spec.output_id);
+                self.terminal_tasks.push_back(task);
+                self.release_task_dependencies(task);
+            }
+        }
     }
 
     fn release_task_dependencies(&mut self, task_id: TaskId) {
@@ -562,7 +655,14 @@ impl Scheduler {
             None => true,
         };
 
-        placement_matches && self.actor_turn_available(task_id, &record.spec)
+        // Queued calls can predate the first lease or a change of owner.
+        let owner = record
+            .spec
+            .actor_id
+            .and_then(|actor| self.actor_owners.get(&actor));
+        placement_matches
+            && owner.map_or(true, |owner| *owner == worker_id)
+            && self.actor_turn_available(task_id, &record.spec)
     }
 
     fn actor_turn_available(&self, task_id: TaskId, spec: &TaskSpec) -> bool {
@@ -606,18 +706,24 @@ impl Scheduler {
         }
     }
 
-    fn ensure_owned_by_worker(&self, worker_id: WorkerId, task_id: TaskId) -> Result<()> {
+    fn running_assignment(
+        &self,
+        worker_id: WorkerId,
+        task_id: TaskId,
+        assignment_id: u64,
+    ) -> Result<&TaskRecord> {
         let record = self
             .tasks
             .get(&task_id)
             .ok_or_else(|| MiniRayError::Scheduler(format!("unknown task {task_id}")))?;
-
-        match record.state {
-            TaskState::Leased(owner) | TaskState::Running(owner) if owner == worker_id => Ok(()),
-            _ => Err(MiniRayError::Scheduler(format!(
-                "task {task_id} is not owned by worker {worker_id}"
-            ))),
+        if record.state != TaskState::Running(worker_id)
+            || record.spec.assignment_id != assignment_id
+        {
+            return Err(MiniRayError::Scheduler(format!(
+                "task {task_id} is not owned by worker {worker_id} for assignment {assignment_id}"
+            )));
         }
+        Ok(record)
     }
 }
 
@@ -627,18 +733,16 @@ impl Default for Scheduler {
     }
 }
 
-fn steal_capacity(requested: usize, held: usize) -> usize {
-    if requested > 0 && held == 0 {
-        requested
-    } else {
-        0
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    fn start(scheduler: &mut Scheduler, worker: WorkerId, task: TaskId) -> u64 {
+        let assignment = scheduler.tasks[&task].spec.assignment_id;
+        scheduler.mark_running(worker, task, assignment).unwrap();
+        assignment
+    }
 
     #[test]
     fn dependency_resolution_moves_task_to_ready() {
@@ -841,7 +945,10 @@ mod tests {
         assert_eq!(first_batch.len(), 1);
         assert_eq!(first_batch[0].task_id, first_id);
 
-        scheduler.complete(worker, first_id, first_output).unwrap();
+        let assignment = start(&mut scheduler, worker, first_id);
+        scheduler
+            .complete(worker, first_id, assignment, first_output)
+            .unwrap();
         let second_batch = scheduler.lease_tasks(worker, 2).unwrap();
 
         assert_eq!(second_batch.len(), 1);
@@ -889,7 +996,10 @@ mod tests {
             scheduler.lease_tasks(worker, 1).unwrap()[0].task_id,
             first_id
         );
-        scheduler.complete(worker, first_id, first_output).unwrap();
+        let assignment = start(&mut scheduler, worker, first_id);
+        scheduler
+            .complete(worker, first_id, assignment, first_output)
+            .unwrap();
 
         let leased = scheduler.lease_tasks(worker, 1).unwrap();
 
@@ -918,8 +1028,9 @@ mod tests {
             first_id
         );
 
+        let assignment = start(&mut scheduler, worker, first_id);
         scheduler
-            .fail(worker, first_id, "method failed".to_string())
+            .fail(worker, first_id, assignment, "method failed".to_string())
             .unwrap();
         let leased = scheduler.lease_tasks(worker, 1).unwrap();
 
@@ -1011,7 +1122,9 @@ mod tests {
             .unwrap();
         let task_id = scheduler.lease_tasks(owner, 1).unwrap()[0].task_id;
 
-        let err = scheduler.mark_running(other, task_id).unwrap_err();
+        let err = scheduler
+            .mark_running(other, task_id, scheduler.tasks[&task_id].spec.assignment_id)
+            .unwrap_err();
 
         assert!(matches!(err, MiniRayError::Scheduler(_)));
         assert_eq!(
@@ -1034,11 +1147,28 @@ mod tests {
                 .unwrap();
         }
         let leased = scheduler.lease_tasks(busy, 3).unwrap();
-        scheduler.mark_running(busy, leased[0].task_id).unwrap();
+        scheduler
+            .mark_running(busy, leased[0].task_id, leased[0].assignment_id)
+            .unwrap();
 
         let stolen = scheduler.lease_tasks(idle, 1).unwrap();
         assert_eq!(stolen.len(), 1);
         assert_ne!(stolen[0].task_id, leased[0].task_id);
+        let original = leased
+            .iter()
+            .find(|t| t.task_id == stolen[0].task_id)
+            .unwrap();
+        assert_eq!(original.attempt, stolen[0].attempt);
+        assert_ne!(original.assignment_id, stolen[0].assignment_id);
+        assert!(scheduler
+            .mark_running(busy, original.task_id, original.assignment_id)
+            .is_err());
+        assert!(scheduler
+            .mark_running(idle, original.task_id, original.assignment_id)
+            .is_err());
+        scheduler
+            .mark_running(idle, stolen[0].task_id, stolen[0].assignment_id)
+            .unwrap();
         assert_eq!(
             scheduler.task_state(leased[0].task_id),
             Some(TaskState::Running(busy))
@@ -1055,12 +1185,16 @@ mod tests {
         scheduler.submit(spec).unwrap();
 
         scheduler.lease_tasks(worker, 1).unwrap();
-        scheduler.fail(worker, task_id, "boom".to_string()).unwrap();
+        let assignment = start(&mut scheduler, worker, task_id);
+        scheduler
+            .fail(worker, task_id, assignment, "boom".to_string())
+            .unwrap();
         assert_eq!(scheduler.task_state(task_id), Some(TaskState::Ready));
 
         scheduler.lease_tasks(worker, 1).unwrap();
+        let assignment = start(&mut scheduler, worker, task_id);
         scheduler
-            .fail(worker, task_id, "boom again".to_string())
+            .fail(worker, task_id, assignment, "boom again".to_string())
             .unwrap();
         assert_eq!(
             scheduler.task_state(task_id),
@@ -1080,8 +1214,9 @@ mod tests {
         scheduler.submit(spec).unwrap();
         scheduler.lease_tasks(worker, 1).unwrap();
 
+        let assignment = start(&mut scheduler, worker, task_id);
         scheduler
-            .fail(worker, task_id, "handler crashed".to_string())
+            .fail(worker, task_id, assignment, "handler crashed".to_string())
             .unwrap();
 
         assert_eq!(
@@ -1104,7 +1239,10 @@ mod tests {
         scheduler.submit(consumer).unwrap();
 
         scheduler.lease_tasks(worker, 1).unwrap();
-        scheduler.complete(worker, producer_id, output).unwrap();
+        let assignment = start(&mut scheduler, worker, producer_id);
+        scheduler
+            .complete(worker, producer_id, assignment, output)
+            .unwrap();
 
         assert_eq!(scheduler.task_state(producer_id), Some(TaskState::Finished));
         assert_eq!(scheduler.task_state(consumer_id), Some(TaskState::Ready));
@@ -1125,10 +1263,14 @@ mod tests {
         scheduler.submit(second).unwrap();
 
         scheduler.lease_tasks(worker, 1).unwrap();
-        scheduler.complete(worker, first_id, first_output).unwrap();
-        scheduler.lease_tasks(worker, 1).unwrap();
+        let assignment = start(&mut scheduler, worker, first_id);
         scheduler
-            .complete(worker, second_id, second_output)
+            .complete(worker, first_id, assignment, first_output)
+            .unwrap();
+        scheduler.lease_tasks(worker, 1).unwrap();
+        let assignment = start(&mut scheduler, worker, second_id);
+        scheduler
+            .complete(worker, second_id, assignment, second_output)
             .unwrap();
 
         let cleaned = scheduler.cleanup_terminal_tasks(1);
@@ -1167,7 +1309,10 @@ mod tests {
         scheduler.submit(consumer).unwrap();
 
         scheduler.lease_tasks(worker, 1).unwrap();
-        scheduler.complete(worker, producer_id, dependency).unwrap();
+        let assignment = start(&mut scheduler, worker, producer_id);
+        scheduler
+            .complete(worker, producer_id, assignment, dependency)
+            .unwrap();
 
         let cleaned = scheduler.cleanup_terminal_tasks(0);
 
@@ -1183,8 +1328,9 @@ mod tests {
         );
 
         scheduler.lease_tasks(worker, 1).unwrap();
+        let assignment = start(&mut scheduler, worker, consumer_id);
         scheduler
-            .complete(worker, consumer_id, consumer_output)
+            .complete(worker, consumer_id, assignment, consumer_output)
             .unwrap();
         let cleaned = scheduler.cleanup_terminal_tasks(0);
 
@@ -1227,6 +1373,7 @@ mod tests {
             expiries,
             vec![WorkerExpiry {
                 worker_id: worker,
+                released_actors: vec![],
                 retried_tasks: vec![task_id],
                 failed_tasks: vec![],
             }]
@@ -1334,6 +1481,7 @@ mod tests {
             expiries,
             vec![WorkerExpiry {
                 worker_id: worker,
+                released_actors: vec![],
                 retried_tasks: vec![],
                 failed_tasks: vec![task_id],
             }]

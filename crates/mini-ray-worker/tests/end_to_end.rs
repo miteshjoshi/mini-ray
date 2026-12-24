@@ -134,3 +134,119 @@ async fn actor_preserves_state_end_to_end() -> Result<()> {
     assert_eq!(client.get(second).await?, 17u64);
     Ok(())
 }
+
+async fn counter(url: &str) -> Worker {
+    let mut actors = ActorRegistry::new();
+    actors
+        .register_constructor_unary("Counter", |x: u64| x)
+        .unwrap();
+    actors
+        .register_method_unary("Counter", "increment", |x: &mut u64, n: u64| {
+            *x += n;
+            *x
+        })
+        .unwrap();
+    let mut w = Worker::connect_with_actors(WorkerConfig::new(url, 1), TaskRegistry::new(), actors)
+        .await
+        .unwrap();
+    w.register().await.unwrap();
+    w
+}
+
+#[tokio::test]
+async fn queued_calls_preserve_actor_state() {
+    let address = start_head().await;
+    let c = connect_client(address).await;
+    let url = format!("http://{address}");
+    let (mut a, mut b) = (counter(&url).await, counter(&url).await);
+    let actor = c
+        .create_actor_with_restarts::<u64, _>("Counter", vec![c.put(10u64).await.unwrap()], 1)
+        .await
+        .unwrap();
+    let mut outputs = Vec::new();
+    for n in [2u64, 5] {
+        outputs.push(
+            c.call_actor::<_, _, u64>(actor, "increment", vec![c.put(n).await.unwrap()])
+                .await
+                .unwrap(),
+        );
+    }
+    assert_eq!(a.poll_and_execute_once().await.unwrap(), 1);
+    assert_eq!(c.get(outputs[0]).await.unwrap(), 12);
+    assert_eq!(b.poll_and_execute_once().await.unwrap(), 0);
+    assert_eq!(a.poll_and_execute_once().await.unwrap(), 1);
+    assert_eq!(c.get(outputs[1]).await.unwrap(), 17);
+    let third = c
+        .call_actor::<_, _, u64>(actor, "increment", vec![c.put(1u64).await.unwrap()])
+        .await
+        .unwrap();
+    assert_eq!(b.poll_and_execute_once().await.unwrap(), 0);
+    assert_eq!(a.poll_and_execute_once().await.unwrap(), 1);
+    assert_eq!(c.get(third).await.unwrap(), 18);
+
+    let mut other = counter(&url).await;
+    let mut queued = Vec::new();
+    for n in [3u64, 4] {
+        queued.push(
+            c.call_actor::<_, _, u64>(actor, "increment", vec![c.put(n).await.unwrap()])
+                .await
+                .unwrap(),
+        );
+    }
+    a.unregister().await.unwrap();
+    assert_eq!(b.poll_and_execute_once().await.unwrap(), 1);
+    assert_eq!(c.get(queued[0]).await.unwrap(), 13);
+    assert_eq!(other.poll_and_execute_once().await.unwrap(), 0);
+    assert_eq!(b.poll_and_execute_once().await.unwrap(), 1);
+    assert_eq!(c.get(queued[1]).await.unwrap(), 17);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn running_work_cannot_be_stolen() {
+    let address = start_head().await;
+    let c = connect_client(address).await;
+    let url = format!("http://{address}");
+    let starts = Arc::new(AtomicUsize::new(0));
+    let mut registry = TaskRegistry::new();
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let rx = std::sync::Mutex::new(rx);
+    let observed = starts.clone();
+    registry
+        .register_nullary("run", move || {
+            observed.fetch_add(1, Ordering::SeqCst);
+            rx.lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            1u64
+        })
+        .unwrap();
+    let mut a = Worker::connect(WorkerConfig::new(&url, 2), registry)
+        .await
+        .unwrap();
+    let mut registry = TaskRegistry::new();
+    registry.register_nullary("run", || 2u64).unwrap();
+    let mut b = Worker::connect(WorkerConfig::new(&url, 1), registry)
+        .await
+        .unwrap();
+    a.register().await.unwrap();
+    b.register().await.unwrap();
+    let first = c.submit_refs::<u64>("run", vec![]).await.unwrap();
+    let second = c.submit_refs::<u64>("run", vec![]).await.unwrap();
+    let (old, ()) = tokio::join!(a.poll_and_execute_once(), async {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while starts.load(Ordering::SeqCst) < 2 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(b.poll_and_execute_once().await.unwrap(), 0);
+        tx.send(()).unwrap();
+        tx.send(()).unwrap();
+    });
+    assert_eq!(old.unwrap(), 2);
+    let mut values = [c.get(first).await.unwrap(), c.get(second).await.unwrap()];
+    values.sort();
+    assert_eq!(values, [1, 1]);
+}

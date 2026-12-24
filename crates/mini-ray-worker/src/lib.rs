@@ -6,8 +6,8 @@ pub mod replica_actor;
 use mini_ray_core::{MiniRayError, Result, WorkerId};
 use mini_ray_proto::miniray::v1::{
     head_client::HeadClient, CompleteTaskRequest, FailTaskRequest, GetObjectRequest,
-    HeartbeatRequest, PollTaskRequest, RegisterWorkerRequest, ReplicaReport, TaskLease,
-    UnregisterWorkerRequest,
+    HeartbeatRequest, PollTaskRequest, RegisterWorkerRequest, ReplicaReport, StartTaskRequest,
+    TaskLease, UnregisterWorkerRequest,
 };
 use mini_ray_runtime::{ActorInstanceStore, ActorRegistry, TaskRegistry};
 use std::collections::BTreeMap;
@@ -194,15 +194,36 @@ impl Worker {
             .map_err(status_error)?
             .into_inner();
 
-        let task_count = response.tasks.len();
+        let mut task_count = response.tasks.len();
         self.queued_tasks
             .store(saturating_u32(task_count), Ordering::SeqCst);
 
         let mut normal_tasks = Vec::new();
         let mut first_error = None;
         for lease in response.tasks {
+            let start = self
+                .client
+                .start_task(StartTaskRequest {
+                    worker_id: self.worker_id.to_string(),
+                    task_id: lease.task_id.clone(),
+                    assignment_id: lease.assignment_id,
+                })
+                .await;
+            self.queued_tasks.fetch_sub(1, Ordering::SeqCst);
+            match start {
+                Ok(response) => {
+                    if !response.into_inner().accepted {
+                        // Another worker claimed this queued lease.
+                        task_count -= 1;
+                        continue;
+                    }
+                }
+                Err(status) => {
+                    first_error.get_or_insert(status_error(status));
+                    continue;
+                }
+            }
             if lease.actor_id.is_empty() {
-                self.queued_tasks.fetch_sub(1, Ordering::SeqCst);
                 let running_tasks = self.running_tasks.clone();
                 normal_tasks.push(tokio::spawn(execute_remote_stateless_lease(
                     self.worker_id,
@@ -212,7 +233,6 @@ impl Worker {
                     running_tasks,
                 )));
             } else {
-                self.queued_tasks.fetch_sub(1, Ordering::SeqCst);
                 let _running = RunningTaskGuard::new(self.running_tasks.clone());
                 if let Err(error) = self.execute_remote_actor_lease(lease).await {
                     first_error.get_or_insert(error);
@@ -289,6 +309,7 @@ impl Worker {
 
         self.client
             .complete_task(CompleteTaskRequest {
+                assignment_id: lease.assignment_id,
                 worker_id: self.worker_id.to_string(),
                 task_id: execution.task_id,
                 output_id: execution.output_id,
@@ -316,6 +337,7 @@ impl Worker {
     async fn report_failure(&mut self, lease: &TaskLease, error: String) -> Result<()> {
         self.client
             .fail_task(FailTaskRequest {
+                assignment_id: lease.assignment_id,
                 worker_id: self.worker_id.to_string(),
                 task_id: lease.task_id.clone(),
                 error,
@@ -344,6 +366,7 @@ async fn execute_remote_stateless_lease(
 
     client
         .complete_task(CompleteTaskRequest {
+            assignment_id: lease.assignment_id,
             worker_id: worker_id.to_string(),
             task_id: execution.task_id,
             output_id: execution.output_id,
@@ -444,6 +467,7 @@ async fn report_failure(
 ) -> Result<()> {
     client
         .fail_task(FailTaskRequest {
+            assignment_id: lease.assignment_id,
             worker_id: worker_id.to_string(),
             task_id: lease.task_id.clone(),
             error,
@@ -715,6 +739,7 @@ mod tests {
                 .collect(),
             output_id: output_id.to_string(),
             attempt: 0,
+            assignment_id: 1,
             actor_id: String::new(),
             actor_type: String::new(),
             method_id: String::new(),
