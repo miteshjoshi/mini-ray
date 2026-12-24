@@ -1,0 +1,199 @@
+{
+  "defects": [
+    {
+      "id": "D-1",
+      "location": [
+        "crates/mini-ray-head/src/lib.rs:373-422,467-483"
+      ],
+      "trigger": "Queue two calls before first poll",
+      "wrong_behavior": "Second worker starts fresh actor state",
+      "evidence": "routing.rs:44, results 12/15/13",
+      "category": "protocol",
+      "verification": "MC",
+      "scenario": 1,
+      "known": null
+    },
+    {
+      "id": "D-2",
+      "location": [
+        "crates/mini-ray-scheduler/src/lib.rs:515-547"
+      ],
+      "trigger": "Another worker polls after two handlers start",
+      "wrong_behavior": "Live work can be stolen and run twice",
+      "evidence": "routing.rs:207 and worker/src/lib.rs:186-236",
+      "category": "protocol",
+      "verification": "MC",
+      "scenario": 2,
+      "known": "#1 open"
+    },
+    {
+      "id": "D-3",
+      "location": [
+        "crates/mini-ray-head/src/lib.rs:490-525"
+      ],
+      "trigger": "Conflicting old completion after same-worker retry",
+      "wrong_behavior": "Earlier data wins over the new execution",
+      "evidence": "leases.rs:90, synthetic reports",
+      "category": "protocol",
+      "verification": "MC",
+      "scenario": 2,
+      "known": "#2 open"
+    },
+    {
+      "id": "D-4",
+      "location": [
+        "crates/mini-ray-head/src/lib.rs:495-505"
+      ],
+      "trigger": "Current owner reports a different output ID",
+      "wrong_behavior": "Publication can target the wrong object",
+      "evidence": "No binding to spec.output_id in scheduler/src/lib.rs:264-278, code only",
+      "category": "protocol",
+      "verification": "CR",
+      "scenario": null,
+      "known": "#2 open"
+    },
+    {
+      "id": "D-5",
+      "location": [
+        "crates/mini-ray-head/src/lib.rs:394-397"
+      ],
+      "trigger": "Run explicit cleanup while a later method is leased",
+      "wrong_behavior": "Constructor bytes disappear before fetch",
+      "evidence": "leases.rs:122 and worker/src/lib.rs:303-306",
+      "category": "protocol",
+      "verification": "MC",
+      "scenario": 3,
+      "known": null
+    },
+    {
+      "id": "D-6",
+      "location": [
+        "crates/mini-ray-scheduler/src/lib.rs:284-300"
+      ],
+      "trigger": "An input producer exhausts retries",
+      "wrong_behavior": "Consumer stays pending with no failure of its own",
+      "evidence": "leases.rs:12, no automatic propagation",
+      "category": "protocol",
+      "verification": "MC",
+      "scenario": 3,
+      "known": null
+    },
+    {
+      "id": "D-7",
+      "location": [
+        "crates/mini-ray-scheduler/src/lib.rs:224-228"
+      ],
+      "trigger": "Empty one-slot worker requests two tasks",
+      "wrong_behavior": "Two leases are granted",
+      "evidence": "leases.rs:31, nondefault capacity",
+      "category": "low-level",
+      "verification": "CR",
+      "scenario": null,
+      "known": null
+    },
+    {
+      "id": "D-8",
+      "location": [
+        "crates/mini-ray-client/src/serving.rs:267-297"
+      ],
+      "trigger": "Cached member loses worker before submit",
+      "wrong_behavior": "Definitive failure skips exclusion and retry",
+      "evidence": "routing.rs:104 with a live alternative",
+      "category": "protocol",
+      "verification": "MC",
+      "scenario": 4,
+      "known": null
+    },
+    {
+      "id": "D-9",
+      "location": [
+        "crates/mini-ray-launcher/src/replica.rs:231-235"
+      ],
+      "trigger": "Select symlinked venv Python",
+      "wrong_behavior": "Child uses base environment",
+      "evidence": "ipc/probe.rs, also launcher/src/launcher.rs:126-129 by inspection",
+      "category": "low-level",
+      "verification": "CR",
+      "scenario": null,
+      "known": null
+    },
+    {
+      "id": "D-10",
+      "location": [
+        "crates/mini-ray-launcher/src/replica.rs:429-465"
+      ],
+      "trigger": "JSON encoding exceeds frame budget",
+      "wrong_behavior": "Local rejection disables healthy replica",
+      "evidence": "ipc/probe.rs and launcher/src/protocol.rs:259-265",
+      "category": "protocol",
+      "verification": "CR",
+      "scenario": null,
+      "known": null
+    },
+    {
+      "id": "D-11",
+      "location": [
+        "python/mini_ray_worker/engines/fixture.py:37-41"
+      ],
+      "trigger": "Generate one 1025-byte word",
+      "wrong_behavior": "Fixture fails replica on chunk limit",
+      "evidence": "ipc/probe.rs and serve_protocol.py:64-68",
+      "category": "protocol",
+      "verification": "CR",
+      "scenario": null,
+      "known": null
+    },
+    {
+      "id": "D-12",
+      "location": [
+        "python/mini_ray_worker/replica_worker.py:79-82"
+      ],
+      "trigger": "Request error contains 2049 two-byte characters",
+      "wrong_behavior": "Worker shuts down before replying",
+      "evidence": "ipc/worker_probe.py and serve_protocol.py:75-79",
+      "category": "protocol",
+      "verification": "CR",
+      "scenario": null,
+      "known": null
+    },
+    {
+      "id": "D-13",
+      "location": [
+        "python/mini_ray_worker/replica_worker.py:69-96"
+      ],
+      "trigger": "Channel closes during streaming",
+      "wrong_behavior": "Engine shuts down before stream closes",
+      "evidence": "ipc/worker_probe.py, abort impact unmeasured",
+      "category": "concurrency",
+      "verification": "CR",
+      "scenario": null,
+      "known": null
+    },
+    {
+      "id": "D-14",
+      "location": [
+        "crates/mini-ray-head/src/lib.rs:417-422"
+      ],
+      "trigger": "Poll between scheduler insertion and metadata insertion",
+      "wrong_behavior": "Actor method may be dispatched as a stateless task",
+      "evidence": "head/src/lib.rs:470,599-633, interleaving untested",
+      "category": "concurrency",
+      "verification": "MC",
+      "scenario": 1,
+      "known": null
+    },
+    {
+      "id": "D-15",
+      "location": [
+        "crates/mini-ray-head/src/lib.rs:90-98"
+      ],
+      "trigger": "Replacement polls between worker removal and exhausted actor recovery",
+      "wrong_behavior": "Method may be leased despite exhausted restart budget",
+      "evidence": "head/src/lib.rs:188-244,467-484, interleaving untested",
+      "category": "concurrency",
+      "verification": "MC",
+      "scenario": 1,
+      "known": null
+    }
+  ]
+}
