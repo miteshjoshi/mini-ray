@@ -2,6 +2,10 @@
 
 Reviewed `llm-serving` at `1e92c0937cd88dc03dba63da95a0546ce49a72de` on 2026-12-24. **Fix actor placement first.** Two healthy workers returned incorrect values for one actor with no crash, timeout or retry. The existing single-worker counter test passes.
 
+## Replaying the fixes
+
+The observations below describe the original revision. The serving branch now checks that submission to a lost replica fails over and that the IPC cases preserve service or shut down cleanly. Run the commands under **Evidence and replay** from the checkout being tested. With the scheduler fixes present, `check.py` uses the new head and worker regression tests for actor placement, lease identity, failure propagation and slot limits. On the original scheduler it still exercises the baseline symptoms. The two concurrency concerns have regression coverage on the scheduler branch, without an exhaustive model check.
+
 ## Findings in recommended repair order
 
 1. **Queued calls can split an actor across workers (D-1).** The [two-worker counter](routing.rs#L44) started at 10. The client submitted +2 and +5 before the first poll, then +1 after both completed. Workers A, B and A returned **12, 15, 13**. Serial execution should return **12, 17, 18**. Both initial calls captured an empty owner at [submission](../../../crates/mini-ray-head/src/lib.rs#L373). [Polling](../../../crates/mini-ray-head/src/lib.rs#L467) assigned A without updating the second task's placement. The [scheduler](../../../crates/mini-ray-scheduler/src/lib.rs#L559) allowed B to lease it, and B [constructed a new counter](../../../crates/mini-ray-runtime/src/lib.rs#L334). Resolve the current owner during leasing and make owner assignment and lease visibility atomic. Test queued calls before first poll and after restart.

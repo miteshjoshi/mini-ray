@@ -1,5 +1,5 @@
-use mini_ray_client::{Client, PoolConfig, PoolError, ReplicaPool};
-use mini_ray_core::{serving::GenerateRequest, MiniRayError};
+use mini_ray_client::{Client, PoolConfig, ReplicaPool};
+use mini_ray_core::serving::GenerateRequest;
 use mini_ray_runtime::{ActorRegistry, TaskRegistry};
 use mini_ray_worker::{
     replica_actor::{register_replica_actor, ReplicaHostConfig},
@@ -92,7 +92,9 @@ async fn replica(url: &str, dir: &Path, slow: bool) -> Worker {
 async fn drive(w: &mut Worker) {
     tokio::time::timeout(Duration::from_secs(5), async {
         while w.poll_and_execute_once().await.unwrap() == 0 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
+            // Keep the resource snapshot fresh while idle, as Worker::run does.
+            w.heartbeat().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
         w.heartbeat().await.unwrap();
     })
@@ -101,7 +103,7 @@ async fn drive(w: &mut Worker) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn lost_worker_stays_in_cached_pool() {
+async fn lost_worker_at_submission_retries_on_survivor() {
     let (url, c) = head().await;
     let tmp = tempfile::tempdir_in("/tmp").unwrap();
     let mut a = replica(&url, tmp.path(), false).await;
@@ -128,15 +130,11 @@ async fn lost_worker_stays_in_cached_pool() {
         prompt: "test".into(),
         max_tokens: 8,
     };
-    let err = pool.generate(request()).await.unwrap_err();
-    assert!(
-        matches!(err, PoolError::MiniRay(MiniRayError::TaskFailed(_))),
-        "{err:?}"
-    );
-    assert_eq!(pool.ready(), ready);
-    let (ok, ()) = tokio::join!(pool.generate(request()), drive(&mut b));
-    assert_eq!(ok.unwrap().actor_id, ready[1]);
-    println!("Head has one live replica. First submission returned {err}, both remained cached. Next call succeeded on B.");
+    let (result, ()) = tokio::join!(pool.generate(request()), drive(&mut b));
+    let response = result.unwrap();
+    assert_eq!((response.actor_id, response.attempts), (ready[1], 2));
+    assert_eq!(pool.ready(), vec![ready[1]]);
+    println!("Lost worker at submission, B succeeded on attempt 2");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

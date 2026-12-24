@@ -30,7 +30,10 @@ class Channel:
         return self.incoming.read(count)
 
     def sendall(self, data):
-        kind = read_frame(io.BytesIO(data))["kind"]
+        frame = read_frame(io.BytesIO(data))
+        kind = frame["kind"]
+        if kind == "request_failed":
+            assert frame["payload"]["code"] == "界" * 42
         if self.disconnect and kind in ("token", "fatal"):
             raise BrokenPipeError()
         self.sent.append(kind)
@@ -48,7 +51,7 @@ class Engine:
 
     def generate(self, *args):
         if self.rejection:
-            raise RequestError("invalid_request", self.rejection)
+            raise RequestError("界" * 50, self.rejection)
         try:
             yield "partial"
         finally:
@@ -75,8 +78,8 @@ if __name__ == "__main__":
     assert sent[-1] == "request_failed" and events == ["engine shutdown"]
     print("ASCII control", sent, events)
     sent, events = run("é" * 2049)
-    assert sent == ["hello", "ready"] and events[0] == "ProtocolError"
+    assert sent[-1] == "request_failed" and events == ["engine shutdown"]
     print("Multibyte rejection", sent, events)
     sent, events = run()
-    assert events == ["BrokenPipeError", "engine shutdown", "close stream"]
+    assert events == ["BrokenPipeError", "close stream", "engine shutdown"]
     print("Disconnect", sent, events)

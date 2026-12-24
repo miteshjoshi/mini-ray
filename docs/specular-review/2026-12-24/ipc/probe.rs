@@ -1,4 +1,4 @@
-//! Run with probe.py. The assertions identify the behavior at revision 1e92c09.
+//! Run with probe.py. Regression checks for the findings at 1e92c09.
 use mini_ray_launcher::{GenerateRequest, Replica, ReplicaConfig, ReplicaError, ReplicaState};
 use std::path::PathBuf;
 
@@ -18,7 +18,7 @@ fn main() {
     assert!(matches!(exit, ReplicaError::ExitedBeforeReady(_)), "{exit}");
     let prefix = std::fs::read_to_string(scratch.join("prefix")).unwrap();
     println!("Replica child sys.prefix = {prefix}");
-    assert_ne!(std::fs::canonicalize(prefix).unwrap(), scratch.join("venv"));
+    assert_eq!(std::fs::canonicalize(prefix).unwrap(), scratch.join("venv"));
 
     let mut replica = Replica::start(config.clone()).unwrap();
     assert!(matches!(
@@ -31,20 +31,21 @@ fn main() {
         .unwrap();
     assert_eq!(control.text().len(), 1024);
     println!("Control: request rejection preserved Ready, 1024-byte word succeeded");
-    for (case, prompt) in [
-        ("Fixture word", "a".repeat(1025)),
-        ("JSON expansion", "\0".repeat(11_000)),
-    ] {
-        let mut host = Replica::start(config.clone()).unwrap();
-        let error = host
-            .generate(GenerateRequest::new(prompt, 1), |_| {})
-            .unwrap_err();
-        println!("{case}: {error}, state = {:?}", host.state());
-        assert!(error.is_replica_failure());
-        assert_eq!(host.state(), ReplicaState::Failed);
-        assert!(matches!(
-            host.generate(GenerateRequest::new("ok", 1), |_| {}),
-            Err(ReplicaError::NotReady(ReplicaState::Failed))
-        ));
-    }
+    let error = replica
+        .generate(GenerateRequest::new("a".repeat(1025), 1), |_| {})
+        .unwrap_err();
+    assert!(matches!(error, ReplicaError::Request { ref code, .. } if code == "chunk_too_large"));
+    let error = replica
+        .generate(GenerateRequest::new("\0".repeat(11_000), 1), |_| {})
+        .unwrap_err();
+    assert!(matches!(error, ReplicaError::InvalidRequest(_)));
+    assert_eq!(replica.state(), ReplicaState::Ready);
+    assert_eq!(
+        replica
+            .generate(GenerateRequest::new("ok", 1), |_| {})
+            .unwrap()
+            .text(),
+        "ok"
+    );
+    println!("Oversized chunk and JSON frame rejected, subsequent request succeeded");
 }

@@ -1,8 +1,10 @@
 # Replica IPC review at 1e92c09
 
 Run these checks from the repository root on Unix with Python 3 and Rust.
-They assert the behavior observed at this revision. A fix should change the
-relevant assertions.
+The table records the original failures. The probes now check the fixes.
+A word above 1,024 UTF-8 bytes returns a request error. Wire version 1 requires
+at least one token per chunk, so splitting a single token would violate the
+completion count. A subsequent request must succeed on the same replica.
 
 ```sh
 python3 docs/specular-review/2026-12-24/ipc/probe.py

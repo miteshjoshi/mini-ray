@@ -141,10 +141,33 @@ fn invalid_request_is_rejected_without_failing_replica() {
     request.request_id = "not valid!".into();
     let error = replica.generate(request, |_| {}).unwrap_err();
     assert!(matches!(error, ReplicaError::InvalidRequest(_)));
+    let oversized = GenerateRequest::new("\0".repeat(11_000), 1);
+    let error = replica.generate(oversized, |_| {}).unwrap_err();
+    assert!(matches!(error, ReplicaError::InvalidRequest(_)));
     assert_eq!(replica.state(), ReplicaState::Ready);
     replica
         .generate(GenerateRequest::new("hello", 4), |_| {})
         .unwrap();
+}
+
+#[test]
+fn oversized_output_rejects_only_the_request() {
+    let (_dir, config) = setup(&[]);
+    let mut replica = Replica::start(config).unwrap();
+    let word = "é".repeat(512);
+    for prompt in [format!("{word}x"), format!("ok {word}")] {
+        let error = replica
+            .generate(GenerateRequest::new(prompt, 2), |_| {})
+            .unwrap_err();
+        assert!(
+            matches!(error, ReplicaError::Request { ref code, .. } if code == "chunk_too_large")
+        );
+        assert_eq!(replica.state(), ReplicaState::Ready);
+    }
+    let result = replica
+        .generate(GenerateRequest::new(&word, 1), |_| {})
+        .unwrap();
+    assert_eq!(result.text(), word);
 }
 
 #[test]

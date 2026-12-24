@@ -15,6 +15,16 @@ use uuid::Uuid;
 
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(5);
 
+// Resolve relative paths before changing cwd, preserving the interpreter symlink
+// that Python uses to find pyvenv.cfg. Bare executable names still use PATH.
+pub(crate) fn python_path(path: &Path) -> io::Result<PathBuf> {
+    if path.is_relative() && path.components().count() > 1 {
+        Ok(std::env::current_dir()?.join(path))
+    } else {
+        Ok(path.to_owned())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct LauncherConfig {
     pub python_executable: PathBuf,
@@ -121,13 +131,7 @@ impl Launcher {
             return Err(LaunchError::Configuration("timeouts must be positive"));
         }
         let script = fs::canonicalize(&self.config.script_path)?;
-        // Executable paths with directory components must be absolute after changing cwd.
-        // A bare name such as python3 is deliberately resolved through the caller's PATH.
-        let python = if self.config.python_executable.components().count() > 1 {
-            fs::canonicalize(&self.config.python_executable)?
-        } else {
-            self.config.python_executable.clone()
-        };
+        let python = python_path(&self.config.python_executable)?;
 
         fs::create_dir_all(&self.config.output_root)?;
         let output_root = fs::canonicalize(&self.config.output_root)?;
