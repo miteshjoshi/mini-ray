@@ -135,12 +135,16 @@ async fn stale_reports_cannot_replace_a_same_worker_retry() {
         })
     };
     h.fail_task(failure()).await.unwrap();
+    assert_eq!(
+        h.fail_task(failure()).await.unwrap_err().code(),
+        tonic::Code::FailedPrecondition
+    );
     let new = poll(&h, &w).await;
     assert_eq!((old.attempt, new.attempt), (0, 1));
     assert_eq!(old.task_id, new.task_id);
     assert_ne!(old.assignment_id, new.assignment_id);
     assert!(!start(&h, &w, &old).await);
-    assert!(!start(&h, &w, &new).await);
+    assert!(start(&h, &w, &new).await);
     assert!(h.fail_task(failure()).await.is_err());
     assert!(complete(&h, &w, &old, 7).await.is_err());
     assert!(h
@@ -150,6 +154,11 @@ async fn stale_reports_cannot_replace_a_same_worker_retry() {
         .await
         .is_err());
     complete(&h, &w, &new, 9).await.unwrap();
+    assert!(!start(&h, &w, &new).await);
+    assert_eq!(
+        complete(&h, &w, &new, 7).await.unwrap_err().code(),
+        tonic::Code::FailedPrecondition
+    );
     assert_eq!(
         h.get_object(Request::new(GetObjectRequest {
             object_id: new.output_id
@@ -281,6 +290,11 @@ async fn unstarted_assignment_cannot_report_results() {
         }))
         .await
         .is_err());
+    let mut unknown = lease.clone();
+    unknown.task_id = mini_ray_core::TaskId::new().to_string();
+    assert!(!start(&h, &w, &unknown).await);
+    assert!(start(&h, &w, &lease).await);
+    assert!(!start(&h, &WorkerId::new().to_string(), &lease).await);
     assert!(start(&h, &w, &lease).await);
     complete(&h, &w, &lease, 2).await.unwrap();
 }

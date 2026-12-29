@@ -19,7 +19,9 @@ Pending -> Ready -> Leased -> Running -> Finished
                            \-> Failed
 ```
 
-Every lease gets a fresh assignment ID, including work stolen before execution. The worker calls `StartTask` and waits for acceptance before fetching inputs or running a handler. The scheduler only steals queued leases. A completion or failure must match the running worker, task and assignment. The head also checks the declared output ID before storing any bytes. Upgrade the head and workers together because older workers omit this handshake.
+Every lease gets a fresh assignment ID, including work stolen before execution. The worker calls `StartTask` and waits for acceptance before fetching inputs or running a handler. The scheduler only steals queued leases. If the acknowledgement is lost, repeating `StartTask` for the same running task, worker and assignment succeeds without changing state. The worker must dispatch the handler only once for that assignment. A stale or terminal assignment cannot start.
+
+A completion or failure must match the running worker, task and assignment. The head also checks the declared output ID before storing any bytes. Once a report succeeds, the head rejects duplicates and stale reports with `FAILED_PRECONDITION`. They cannot replace output bytes, consume another retry or release dependencies again. Upgrade the head and workers together because older workers omit this handshake.
 
 Failed tasks retry until `max_retries` is exhausted. A terminal failure propagates to pending consumers of a missing output and to later consumers while the failure record exists. Supplying the object explicitly allows new consumers to use it. Already failed tasks stay terminal. Worker expiry can trigger retries even if a disconnected handler is still running, so external side effects can occur more than once.
 

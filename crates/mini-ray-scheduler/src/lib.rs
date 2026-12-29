@@ -283,15 +283,20 @@ impl Scheduler {
             .tasks
             .get_mut(&task_id)
             .ok_or_else(|| MiniRayError::Scheduler(format!("unknown task {task_id}")))?;
-        if record.state != TaskState::Leased(worker_id)
-            || record.spec.assignment_id != assignment_id
-        {
-            return Err(MiniRayError::Scheduler(format!(
-                "task {task_id} is not leased to worker {worker_id}"
-            )));
+        if record.spec.assignment_id == assignment_id {
+            match record.state {
+                TaskState::Leased(owner) if owner == worker_id => {
+                    record.state = TaskState::Running(worker_id);
+                    return Ok(());
+                }
+                // A retry after a lost acknowledgement confirms the same start.
+                TaskState::Running(owner) if owner == worker_id => return Ok(()),
+                _ => {}
+            }
         }
-        record.state = TaskState::Running(worker_id);
-        Ok(())
+        Err(MiniRayError::Scheduler(format!(
+            "task {task_id} is not leased to worker {worker_id} for assignment {assignment_id}"
+        )))
     }
 
     pub fn complete(
@@ -1176,11 +1181,78 @@ mod tests {
     }
 
     #[test]
+    fn returning_to_the_same_worker_does_not_revive_an_old_assignment() {
+        let mut scheduler = Scheduler::default();
+        let a = WorkerId::new();
+        let b = WorkerId::new();
+        scheduler.register_worker(a, 3);
+        scheduler.register_worker(b, 2);
+        let input = ObjectId::new();
+        scheduler.object_available(input);
+        for _ in 0..3 {
+            scheduler
+                .submit(TaskSpec::new("noop", vec![input], ObjectId::new()))
+                .unwrap();
+        }
+
+        // Steal two queued tasks so the first is eligible to be stolen back.
+        let original = scheduler.lease_tasks(a, 3).unwrap();
+        let stolen = scheduler.lease_tasks(b, 2).unwrap();
+        let current = scheduler.lease_tasks(a, 1).unwrap().pop().unwrap();
+        let id = current.task_id;
+        for old in [&original[0], &stolen[0]] {
+            assert_eq!((old.task_id, old.attempt), (id, current.attempt));
+            assert_ne!(old.assignment_id, current.assignment_id);
+        }
+        assert!(scheduler
+            .mark_running(a, id, original[0].assignment_id)
+            .is_err());
+        scheduler
+            .mark_running(a, id, current.assignment_id)
+            .unwrap();
+
+        for (worker, old) in [(a, &original[0]), (b, &stolen[0])] {
+            assert!(scheduler
+                .mark_running(worker, id, old.assignment_id)
+                .is_err());
+            assert!(scheduler
+                .complete(worker, id, old.assignment_id, old.output_id)
+                .is_err());
+            assert!(scheduler
+                .fail(worker, id, old.assignment_id, "stale".into())
+                .is_err());
+        }
+        assert_eq!(scheduler.task_state(id), Some(TaskState::Running(a)));
+        assert_eq!(scheduler.tasks[&id].spec.attempt, 0);
+        assert!(scheduler.ready.is_empty());
+        assert_eq!(scheduler.workers[&a].leased, [original[2].task_id, id]);
+        assert_eq!(scheduler.workers[&b].leased, [stolen[1].task_id]);
+        assert!(!scheduler.is_available(current.output_id));
+        assert_eq!(scheduler.object_ref_count(input), 3);
+
+        scheduler
+            .complete(a, id, current.assignment_id, current.output_id)
+            .unwrap();
+        assert!(scheduler
+            .complete(a, id, current.assignment_id, current.output_id)
+            .is_err());
+        assert!(scheduler
+            .fail(a, id, current.assignment_id, "late".into())
+            .is_err());
+        assert_eq!(scheduler.task_state(id), Some(TaskState::Finished));
+        assert_eq!(scheduler.terminal_tasks, [id]);
+        assert_eq!(scheduler.object_ref_count(input), 2);
+    }
+
+    #[test]
     fn failed_task_retries_once_then_fails() {
         let mut scheduler = Scheduler::default();
         let worker = WorkerId::new();
         scheduler.register_worker(worker, 1);
-        let spec = TaskSpec::new("noop", vec![], ObjectId::new());
+        let input = ObjectId::new();
+        scheduler.object_available(input);
+        scheduler.retain_object(input); // Detect an extra release even after terminal failure.
+        let spec = TaskSpec::new("noop", vec![input], ObjectId::new());
         let task_id = spec.task_id;
         scheduler.submit(spec).unwrap();
 
@@ -1189,13 +1261,27 @@ mod tests {
         scheduler
             .fail(worker, task_id, assignment, "boom".to_string())
             .unwrap();
+        assert!(scheduler
+            .fail(worker, task_id, assignment, "boom".into())
+            .is_err());
         assert_eq!(scheduler.task_state(task_id), Some(TaskState::Ready));
+        assert_eq!(scheduler.tasks[&task_id].spec.attempt, 1);
+        assert_eq!(scheduler.ready, [task_id]);
+        assert!(scheduler.workers[&worker].leased.is_empty());
+        assert_eq!(scheduler.object_ref_count(input), 2);
 
         scheduler.lease_tasks(worker, 1).unwrap();
         let assignment = start(&mut scheduler, worker, task_id);
         scheduler
             .fail(worker, task_id, assignment, "boom again".to_string())
             .unwrap();
+        assert!(scheduler
+            .fail(worker, task_id, assignment, "duplicate".into())
+            .is_err());
+        assert!(scheduler.mark_running(worker, task_id, assignment).is_err());
+        assert_eq!(scheduler.terminal_tasks, [task_id]);
+        assert!(scheduler.ready.is_empty());
+        assert_eq!(scheduler.object_ref_count(input), 1);
         assert_eq!(
             scheduler.task_state(task_id),
             Some(TaskState::Failed("boom again".to_string()))
@@ -1473,6 +1559,7 @@ mod tests {
         let task_id = spec.task_id;
         scheduler.submit(spec).unwrap();
         scheduler.lease_tasks(worker, 1).unwrap();
+        start(&mut scheduler, worker, task_id);
         scheduler.force_worker_last_heartbeat(worker, Instant::now() - Duration::from_secs(1));
 
         let expiries = scheduler.expire_workers();

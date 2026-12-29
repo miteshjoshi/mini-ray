@@ -1567,11 +1567,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cleanup_expired_workers_retries_leased_task() {
-        let service = HeadService::new(
-            InMemoryObjectStore::new(),
-            Scheduler::new(Duration::from_secs(1)),
-        );
+    async fn expired_running_worker_cannot_replace_retry_output() {
+        let service = HeadService::new(InMemoryObjectStore::new(), Scheduler::default());
         let expired = WorkerId::new();
         let replacement = WorkerId::new();
         for worker_id in [expired, replacement] {
@@ -1593,13 +1590,17 @@ mod tests {
             .await
             .unwrap()
             .into_inner();
-        service
+        let first = service
             .poll_task(Request::new(PollTaskRequest {
                 worker_id: expired.to_string(),
                 capacity: 1,
             }))
             .await
-            .unwrap();
+            .unwrap()
+            .into_inner()
+            .tasks
+            .remove(0);
+        start(&service, expired, &first).await;
         service
             .state
             .lock()
@@ -1607,7 +1608,7 @@ mod tests {
             .scheduler
             .force_worker_last_heartbeat(
                 expired,
-                std::time::Instant::now() - Duration::from_secs(2),
+                std::time::Instant::now() - Duration::from_secs(60),
             );
 
         let expiries = service.cleanup_expired_workers().await;
@@ -1631,7 +1632,44 @@ mod tests {
 
         assert_eq!(polled.tasks.len(), 1);
         assert_eq!(polled.tasks[0].task_id, submitted.task_id);
-        assert_eq!(polled.tasks[0].attempt, 1);
+        let retry = &polled.tasks[0];
+        assert_eq!(retry.attempt, 1);
+        assert_ne!(retry.assignment_id, first.assignment_id);
+        start(&service, replacement, retry).await;
+
+        let complete = |worker: WorkerId, lease: &TaskLease, data| {
+            service.complete_task(Request::new(CompleteTaskRequest {
+                worker_id: worker.to_string(),
+                task_id: lease.task_id.clone(),
+                assignment_id: lease.assignment_id,
+                output_id: lease.output_id.clone(),
+                data: vec![data],
+            }))
+        };
+        let reject_expired_reports = || async {
+            let error = complete(expired, &first, 7).await.unwrap_err();
+            assert_eq!(error.code(), tonic::Code::FailedPrecondition);
+            let error = service
+                .fail_task(Request::new(FailTaskRequest {
+                    worker_id: expired.to_string(),
+                    task_id: first.task_id.clone(),
+                    assignment_id: first.assignment_id,
+                    error: "late".into(),
+                }))
+                .await
+                .unwrap_err();
+            assert_eq!(error.code(), tonic::Code::FailedPrecondition);
+        };
+        let output = || {
+            service.get_object(Request::new(GetObjectRequest {
+                object_id: submitted.output_id.clone(),
+            }))
+        };
+        reject_expired_reports().await;
+        assert_eq!(output().await.unwrap_err().code(), tonic::Code::NotFound);
+        complete(replacement, retry, 9).await.unwrap();
+        reject_expired_reports().await;
+        assert_eq!(output().await.unwrap().into_inner().data, [9]);
     }
 
     #[tokio::test]

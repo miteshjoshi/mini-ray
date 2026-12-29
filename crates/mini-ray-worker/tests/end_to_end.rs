@@ -250,3 +250,61 @@ async fn running_work_cannot_be_stolen() {
     values.sort();
     assert_eq!(values, [1, 1]);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn worker_skips_a_lease_stolen_before_start() -> Result<()> {
+    let address = start_head().await;
+    let client = connect_client(address).await;
+    let url = format!("http://{address}");
+
+    // An actor call runs inline, leaving the second lease in A's batch queued.
+    let entered = Arc::new(tokio::sync::Notify::new());
+    let signal = entered.clone();
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let wait = std::sync::Mutex::new(wait);
+    let mut actors = ActorRegistry::new();
+    actors.register_constructor_unary("Counter", |x: u64| x)?;
+    actors.register_method_unary("Counter", "hold", move |x: &mut u64, n: u64| {
+        signal.notify_one();
+        tokio::task::block_in_place(|| {
+            wait.lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap();
+        });
+        *x += n;
+        *x
+    })?;
+    let starts = Arc::new(AtomicUsize::new(0));
+    let observed = starts.clone();
+    let mut tasks = TaskRegistry::new();
+    tasks.register_nullary("queued", move || {
+        observed.fetch_add(1, Ordering::SeqCst);
+        1u64
+    })?;
+    let mut a = Worker::connect_with_actors(WorkerConfig::new(&url, 2), tasks, actors).await?;
+    let mut tasks = TaskRegistry::new();
+    tasks.register_nullary("queued", || 2u64)?;
+    let mut b = Worker::connect(WorkerConfig::new(&url, 1), tasks).await?;
+    a.register().await?;
+    b.register().await?;
+
+    let actor = client
+        .create_actor::<u64, _>("Counter", vec![client.put(10u64).await?])
+        .await?;
+    let held = client
+        .call_actor::<_, _, u64>(actor, "hold", vec![client.put(3u64).await?])
+        .await?;
+    let queued = client.submit_refs::<u64>("queued", vec![]).await?;
+    let batch = tokio::spawn(async move { a.poll_and_execute_once().await });
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .unwrap();
+    assert_eq!(b.poll_and_execute_once().await?, 1);
+    release.send(()).unwrap();
+    assert_eq!(batch.await.unwrap()?, 1);
+    assert_eq!(starts.load(Ordering::SeqCst), 0);
+    assert_eq!(client.get(held).await?, 13);
+    assert_eq!(client.get(queued).await?, 2);
+    Ok(())
+}
