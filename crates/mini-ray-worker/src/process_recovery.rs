@@ -196,8 +196,9 @@ async fn fixture_worker(role: &str, addr: SocketAddr) -> Result<()> {
     .unwrap();
     eprintln!("leases recorded");
     if victim {
-        // Observe the worker's own counters after StartTask decisions. Send a
-        // real heartbeat at this boundary so expiry is measured from live work.
+        // Observe the worker's own counters after StartTask decisions, then
+        // keep the production heartbeat loop running while handlers block.
+        // Only the kill stops it, so expiry is evidence of process death.
         let mut client = worker.client.clone();
         let id = worker.worker_id();
         let running = worker.running_tasks.clone();
@@ -212,6 +213,17 @@ async fn fixture_worker(role: &str, addr: SocketAddr) -> Result<()> {
                         super::build_heartbeat_request(id, &path, &running, &queued, &board);
                     client.heartbeat(heartbeat).await.unwrap();
                     eprintln!("heartbeat acknowledged");
+                    super::run_heartbeat_loop(
+                        client,
+                        id,
+                        path,
+                        Duration::from_secs(1),
+                        running,
+                        queued,
+                        board,
+                    )
+                    .await
+                    .unwrap();
                     return;
                 }
                 sleep(Duration::from_millis(10)).await;

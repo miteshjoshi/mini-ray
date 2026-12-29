@@ -52,7 +52,8 @@ The test starts the head service and a worker fixture in separate child
 processes on loopback. The fixture uses the worker's polling and execution
 paths with controlled handlers. The test waits for the lease records, handler
 entry and an acknowledged heartbeat with three running and two queued tasks.
-It then kills the worker without unregistering it.
+The worker keeps sending heartbeats every second while its handlers block, so
+only its death can stop them. The test then kills it without unregistering it.
 
 The client waits for the task with zero retries to report heartbeat expiry.
 Only then does the test start the replacement. This ordering exercises the
