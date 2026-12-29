@@ -266,7 +266,7 @@ impl ReplicaPool {
             };
             attempts = attempt;
             let actor = ActorRef::<LlmReplica>::new(actor_id);
-            let output = self
+            let submission = self
                 .client
                 .call_actor_refs_with_retries::<GenerateOutcome>(
                     actor.erase(),
@@ -274,8 +274,13 @@ impl ReplicaPool {
                     vec![request_ref.erase()],
                     0,
                 )
-                .await?;
-            match self.client.wait(output, self.config.request_timeout).await {
+                .await;
+            // A cached actor can already be gone when we submit the request.
+            let outcome = match submission {
+                Ok(output) => self.client.wait(output, self.config.request_timeout).await,
+                Err(error) => Err(error),
+            };
+            match outcome {
                 Ok(GenerateOutcome::Completed(response)) => {
                     *self.lock().routed.entry(actor_id).or_default() += 1;
                     return Ok(RoutedResponse {

@@ -73,6 +73,11 @@ def parse_options(pairs):
     return options
 
 
+def utf8_prefix(text, limit):
+    """Bound a diagnostic by wire bytes, dropping an incomplete last character."""
+    return text[:limit].encode("utf-8", errors="replace")[:limit].decode("utf-8", errors="ignore")
+
+
 def short_message(error, limit=4000):
     text = f"{type(error).__name__}: {error}".strip()
-    return text[:limit] or type(error).__name__
+    return utf8_prefix(text, limit) or type(error).__name__

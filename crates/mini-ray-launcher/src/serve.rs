@@ -280,7 +280,7 @@ enum ServeState {
 }
 
 /// Validates direction, ordering, sequences, and request identity for one replica channel.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ServeSession {
     replica_id: String,
     parent_sequence: u64,

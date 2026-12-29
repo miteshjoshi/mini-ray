@@ -313,3 +313,29 @@ fn missing_executable_cleans_runtime_endpoint_and_invalid_config_does_not_spawn(
         .unwrap_err();
     assert!(matches!(error, LaunchError::Protocol(_)));
 }
+
+#[test]
+fn launcher_preserves_virtual_environment_interpreter() {
+    let (dir, mut config) = setup("success");
+    let venv = dir.path().join("venv");
+    assert!(Command::new(python())
+        .args(["-m", "venv", "--without-pip", "--symlinks"])
+        .arg(&venv)
+        .status()
+        .unwrap()
+        .success());
+    config.python_executable = venv.join("bin/python");
+    config.script_path = dir.path().join("prefix.py");
+    fs::write(
+        &config.script_path,
+        "import pathlib, sys\npathlib.Path(__file__).with_name('prefix').write_text(sys.prefix)\n",
+    )
+    .unwrap();
+    // The probe exits intentionally before connecting.
+    assert!(Launcher::new(config).launch(train_config()).is_err());
+    let prefix = fs::read_to_string(dir.path().join("prefix")).unwrap();
+    assert_eq!(
+        fs::canonicalize(prefix).unwrap(),
+        fs::canonicalize(venv).unwrap()
+    );
+}

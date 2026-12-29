@@ -24,6 +24,15 @@ def run(engine, prompt, max_tokens=16, request_id="r1"):
             return chunks, stop.value
 
 
+class DiagnosticTests(unittest.TestCase):
+    def test_utf8_byte_limits(self):
+        from mini_ray_worker.engines.base import short_message, utf8_prefix
+
+        self.assertEqual(utf8_prefix("a" + "界" * 50, 128), "a" + "界" * 42)
+        self.assertEqual(utf8_prefix("é" * 2049, 4096), "é" * 2048)
+        self.assertLessEqual(len(short_message(ValueError("界" * 4096)).encode()), 4000)
+
+
 class ParseOptionsTest(unittest.TestCase):
     def test_json_values_and_strings(self):
         self.assertEqual(
@@ -149,6 +158,11 @@ class VllmEngineTest(unittest.TestCase):
             self.assertEqual("".join(run(engine, "fine")[0]), "fine")
         finally:
             engine.shutdown()
+
+    def test_shutdown_releases_engine_loop(self):
+        loop = self.engine._loop
+        self.engine.shutdown()
+        self.assertTrue(loop.is_closed())
 
     def test_closing_stream_early_aborts_request(self):
         stream = self.engine.generate("early", "slow a b c d e f", 16)

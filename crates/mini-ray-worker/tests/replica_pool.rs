@@ -223,3 +223,49 @@ async fn pool_reports_when_no_replica_can_load() {
         .iter()
         .all(|replica| replica.status == ReplicaStatus::Failed));
 }
+
+async fn drive(w: &mut Worker) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while w.poll_and_execute_once().await.unwrap() == 0 {
+            // Keep the resource snapshot fresh while idle, as Worker::run does.
+            w.heartbeat().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        w.heartbeat().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lost_worker_at_submission_retries_on_survivor() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    drop(listener);
+    tokio::spawn(mini_ray_head::serve(address));
+    let c = connect(address).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut a = replica_worker(address, tmp.path(), &[]).await;
+    let mut b = replica_worker(address, tmp.path(), &[]).await;
+    a.register().await.unwrap();
+    b.register().await.unwrap();
+    let config = pool_config();
+    let (pool, ()) = tokio::join!(ReplicaPool::create(&c, "fixture-echo", 2, config), async {
+        drive(&mut a).await;
+        drive(&mut b).await;
+    });
+    let pool = pool.unwrap();
+    let ready = pool.ready();
+    let registry = c.list_replicas("fixture-echo").await.unwrap();
+    assert!(registry
+        .iter()
+        .any(|r| r.actor_id == ready[0] && r.worker_id == a.worker_id().to_string()));
+    a.unregister().await.unwrap();
+    assert_eq!(c.list_replicas("fixture-echo").await.unwrap().len(), 1);
+    let (result, ()) = tokio::join!(pool.generate(request("test")), drive(&mut b));
+    let response = result.unwrap();
+    assert_eq!((response.actor_id, response.attempts), (ready[1], 2));
+    assert_eq!(pool.ready(), vec![ready[1]]);
+    assert_eq!(pool.refresh().await.unwrap(), 1);
+    assert_eq!(pool.ready(), vec![ready[1]]);
+}

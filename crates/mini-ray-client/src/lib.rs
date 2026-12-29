@@ -267,7 +267,10 @@ impl Client {
             .await
             .submit_actor_task(request)
             .await
-            .map_err(status_error)?
+            .map_err(|status| match status.code() {
+                tonic::Code::NotFound => MiniRayError::TaskFailed(status.message().to_string()),
+                _ => status_error(status),
+            })?
             .into_inner();
 
         let _task_id = TaskId::from_string(&response.task_id)?;

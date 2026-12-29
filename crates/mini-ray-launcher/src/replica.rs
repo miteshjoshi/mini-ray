@@ -15,7 +15,7 @@ use crate::protocol::ProtocolError;
 use crate::serve::{read_serve_frame, write_serve_frame, FinishReason, ServeMessage, ServeSession};
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File};
-use std::io;
+use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -228,11 +228,7 @@ impl Replica {
         .map_err(|_| ReplicaError::Configuration("model name is empty or too long"))?;
 
         let script = fs::canonicalize(&config.script_path)?;
-        let python = if config.python_executable.components().count() > 1 {
-            fs::canonicalize(&config.python_executable)?
-        } else {
-            config.python_executable.clone()
-        };
+        let python = crate::launcher::python_path(&config.python_executable)?;
         fs::create_dir_all(&config.output_root)?;
         let output_root = fs::canonicalize(&config.output_root)?;
         let replica_id = Uuid::new_v4().to_string();
@@ -460,9 +456,16 @@ impl Replica {
         started: Instant,
         on_token: &mut impl FnMut(TokenEvent<'_>),
     ) -> Result<Completion, ReplicaError> {
-        let envelope = self.session.outgoing(message)?;
+        // JSON escaping can exceed the frame budget even for a valid prompt.
+        // Commit the session transition only after local encoding succeeds.
+        let mut next = self.session.clone();
+        let envelope = next.outgoing(message)?;
+        let mut frame = Vec::new();
+        write_serve_frame(&mut frame, &envelope).map_err(ReplicaError::InvalidRequest)?;
+        self.session = next;
         let mut io = DeadlineStream::new(&self.stream, request_deadline, self.config.frame_timeout);
-        write_serve_frame(&mut io, &envelope).map_err(|e| self.request_error(e))?;
+        io.write_all(&frame)
+            .map_err(|e| self.request_error(e.into()))?;
 
         let mut chunks = Vec::new();
         let mut first_token = None;

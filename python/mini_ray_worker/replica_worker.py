@@ -11,6 +11,7 @@ deterministic echo engine for tests; `vllm` runs a real model through vLLM.
 """
 
 import argparse
+from contextlib import closing
 import os
 from pathlib import Path
 import socket
@@ -20,8 +21,8 @@ import traceback
 
 # Direct script execution places this directory on sys.path.
 from engines import EngineUnavailable, RequestError, create_engine, parse_options
-from engines.base import short_message
-from serve_protocol import ServeSession, encode_frame, read_frame
+from engines.base import short_message, utf8_prefix
+from serve_protocol import MAX_TOKEN_BYTES, ServeSession, encode_frame, read_frame
 
 
 class SocketReader:
@@ -50,10 +51,9 @@ def serve(connection, session, engine, model, token):
         return 1
     print(f"replica loaded engine={engine.name} model={model} pid={os.getpid()} "
           f"seconds={time.monotonic() - started:.2f}", flush=True)
-    send("ready", {"model": model})
-
     served = 0
     try:
+        send("ready", {"model": model})
         while True:
             envelope = read_frame(reader)
             if envelope is None:
@@ -66,20 +66,29 @@ def serve(connection, session, engine, model, token):
             request = envelope["payload"]
             request_id = request["request_id"]
             chunks = 0
-            stream = engine.generate(request_id, request["prompt"], request["max_tokens"])
             try:
-                while True:
-                    try:
-                        text = next(stream)
-                    except StopIteration as stop:
-                        finish = stop.value
-                        break
-                    send("token", {"request_id": request_id, "index": chunks, "text": text})
-                    chunks += 1
+                # Close an interrupted generator while the engine can still abort it.
+                with closing(engine.generate(request_id, request["prompt"],
+                                             request["max_tokens"])) as stream:
+                    while True:
+                        try:
+                            text = next(stream)
+                        except StopIteration as stop:
+                            finish = stop.value
+                            break
+                        # Wire v1 requires at least one token per chunk. Splitting a
+                        # single oversized token would misreport completion counts.
+                        if len(text.encode("utf-8")) > MAX_TOKEN_BYTES:
+                            raise RequestError("chunk_too_large", "output exceeds chunk limit")
+                        send("token", {"request_id": request_id, "index": chunks, "text": text})
+                        chunks += 1
             except RequestError as error:
-                send("request_failed", {"request_id": request_id, "code": error.code[:128],
-                                        "message": error.message[:4000]})
+                code = utf8_prefix(error.code, 128) or "request_failed"
+                send("request_failed", {"request_id": request_id, "code": code,
+                                        "message": utf8_prefix(error.message, 4096) or code})
                 continue
+            except (BrokenPipeError, ConnectionResetError):
+                raise
             except Exception as error:  # noqa: BLE001
                 traceback.print_exc()
                 send("fatal", {"code": "engine_failure", "message": short_message(error)})
