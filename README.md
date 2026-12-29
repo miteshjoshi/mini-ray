@@ -37,7 +37,9 @@ Workers report active and locally queued execution counts plus best-effort memor
 
 The scheduler tracks object availability and internal task dependency references. Completed task outputs are eligible for cleanup only after no active task still references them. The object store is still centralized and in-memory, and the project remains an educational MVP rather than a production runtime.
 
-See [docs/architecture.md](docs/architecture.md) for task, actor, worker, and metadata cleanup behavior.
+See the [architecture guide](docs/architecture.md) for runtime behavior and the
+[capability matrix](docs/capability-evidence.md) for the tests, assumptions and
+limits behind scheduling and recovery guarantees.
 
 The [real-process benchmark harness](docs/benchmarks.md) measured median throughput of
 80.3 tasks/sec with default 100 ms polling and 800.4 tasks/sec with 10 ms polling

@@ -2,6 +2,11 @@
 
 mini-ray is an educational Ray-like runtime. The implementation is intentionally small: one head service owns scheduling metadata and an in-memory object store, while workers poll the head for leases and execute registered Rust handlers.
 
+The [capability matrix](capability-evidence.md) connects scheduling and recovery
+guarantees to their tests and identifies gaps in coverage. Use the
+[learning entry template](capability-evidence.md#learning-entry-template) to
+record a failure and the evidence for its repair.
+
 ## Components
 
 - `mini-ray-client`: submits tasks, creates actors, calls actor methods, and reads objects from the head.
