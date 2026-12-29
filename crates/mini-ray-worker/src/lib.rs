@@ -184,6 +184,11 @@ impl Worker {
     }
 
     pub async fn poll_and_execute_once(&mut self) -> Result<usize> {
+        let leases = self.poll_leases().await?;
+        self.execute_leases(leases).await
+    }
+
+    async fn poll_leases(&mut self) -> Result<Vec<TaskLease>> {
         let response = self
             .client
             .poll_task(PollTaskRequest {
@@ -194,13 +199,17 @@ impl Worker {
             .map_err(status_error)?
             .into_inner();
 
-        let mut task_count = response.tasks.len();
         self.queued_tasks
-            .store(saturating_u32(task_count), Ordering::SeqCst);
+            .store(saturating_u32(response.tasks.len()), Ordering::SeqCst);
+        Ok(response.tasks)
+    }
+
+    async fn execute_leases(&mut self, leases: Vec<TaskLease>) -> Result<usize> {
+        let mut task_count = leases.len();
 
         let mut normal_tasks = Vec::new();
         let mut first_error = None;
-        for lease in response.tasks {
+        for lease in leases {
             let start = self
                 .client
                 .start_task(StartTaskRequest {
@@ -718,6 +727,9 @@ fn command_stdout(command: &mut Command) -> Option<String> {
     }
     String::from_utf8(output.stdout).ok()
 }
+
+#[cfg(test)]
+mod process_recovery;
 
 #[cfg(test)]
 mod tests {

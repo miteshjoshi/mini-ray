@@ -39,6 +39,40 @@ Actor method leases are intentionally not spawned onto the stateless path. They 
 
 Workers track in-flight stateless tasks and actor methods with a shared counter. They also track leases accepted from the head but not yet started as a local `queued` count. The worker run loop sends heartbeats from a separate async task, so long-running task execution does not prevent the head from seeing current load counts.
 
+## Worker process recovery
+
+Run the separate-process regression from the repository root. It also runs in
+`cargo test --workspace` and normally takes about 11 seconds.
+
+```sh
+cargo test --locked -p mini-ray-worker --lib process_recovery::worker_death -- --exact
+```
+
+The test starts the head service and a worker fixture in separate child
+processes on loopback. The fixture uses the worker's polling and execution
+paths with controlled handlers. The test waits for the lease records, handler
+entry and an acknowledged heartbeat with three running and two queued tasks.
+It then kills the worker without unregistering it.
+
+The client waits for the task with zero retries to report heartbeat expiry.
+Only then does the test start the replacement. This ordering exercises the
+head's background cleanup loop because worker polls can also trigger cleanup.
+
+| Work at the time of death | Expected result |
+| --- | --- |
+| Queued task with one retry | Only the replacement runs its handler. |
+| Running task with one retry | Both workers enter the handler. The replacement publishes the result. |
+| Running task with zero retries | The client receives a terminal producer error. |
+| Interrupted counter with one restart | A counter previously changed from 10 to 15 is rebuilt from 10. Adding 3 returns 13. |
+| Counter with zero restarts | Its leased and pending calls fail, and the head rejects new calls. |
+
+For every retry the test checks the same task and output IDs, a different
+worker and assignment, and an attempt increase from zero to one. On failure
+the test prints the directory containing child logs and lease records. On
+success it removes that directory. The test keeps the head alive throughout.
+It does not cover a live handler losing heartbeats, durable recovery or
+exactly-once external effects.
+
 ## Memory and Disk Pressure
 
 Workers include execution load and best-effort memory and disk usage in heartbeats:
