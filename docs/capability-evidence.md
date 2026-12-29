@@ -10,7 +10,7 @@ On 2026-12-24 the in-process gRPC probe [`running_work_can_be_stolen`](specular-
 
 ## Verified behavior
 
-**2026-12-29 · [`ead65e8`][current] · 160 Rust tests passed locally** with `cargo test --workspace --locked`. This date and revision apply to every row below. Local checks call the scheduler or head directly. In-process gRPC checks use loopback within one process. Separate-process checks run the head and worker fixtures in different processes on one host.
+**2026-12-29 · [`ead65e8`][current] · 160 Rust tests passed locally** with `cargo test --workspace --locked`. This date and revision apply to the first table. Local checks call the scheduler or head directly. In-process gRPC checks use loopback within one process. Separate-process checks run the head and worker fixtures in different processes on one host.
 
 | Guarantee | Evidence | Assumptions and limits | Revisit when |
 | --- | --- | --- | --- |
@@ -23,10 +23,26 @@ On 2026-12-24 the in-process gRPC probe [`running_work_can_be_stolen`](specular-
 
 The last two rows share **one test**. The test covers death before start acknowledgement and during execution. The interval between acknowledgement and handler entry remains untested. See the [reproduction command and process sequence](architecture.md#worker-process-recovery).
 
+### Live-worker heartbeat loss and tracing
+
+**2026-12-30 · [`74a50a1`][tracing] · 163 Rust tests passed locally** with
+`cargo test --workspace --locked`. All three checks use in-process gRPC.
+See the [trace guide](lifecycle-tracing.md) for the command and event fields.
+
+| Guarantee | Evidence | Assumptions and limits | Revisit when |
+| --- | --- | --- | --- |
+| The replacement's output survives both a stale failure and a late completion. | [`live_worker_loses_heartbeats`][overlap] | Heartbeats stop while other RPCs work. Both handlers increment the counter. Effects can repeat. | Expiry, retry or report validation changes. |
+| A steal links both owners and grants through the terminal failure. | [`stolen_lease_links_both_grants_and_terminal_failure`][stolen] | A missing handler triggers failure with zero retries. | Stealing or report handling changes. |
+| The head and worker record the same actor sequence and assignment. | [`actor_sequence_survives_the_wire`][actor-trace] | Two consecutive calls use the updated lease format. | The protocol or actor sequencing changes. |
+
+The experiment in [#5][loss] rules out treating expiry as proof that the
+old handler stopped. Keep the assignment checks for stored results and
+deduplicate external effects at their destination when needed.
+
 ## Where evidence is still missing
 
 - **Implemented** · [`Worker::execute_leases`][worker] skips dispatch on a `StartTask` transport error. Once the batch finishes, `Worker::run` attempts to unregister and returns an error. If the request never reaches the head, heartbeat expiry can still reclaim the assignment. When the head removes the worker, a task it still owns consumes a retry or fails if none remain, even if its handler never ran. This sequence comes from reading the code. The queued-lease test above exercises an explicit rejection. To verify a lost acknowledgement, drop the response after the head accepts the start and check the handler count, worker exit, retry attempt and zero-retry failure.
-- **Planned** · [#5][loss] keeps the old handler alive during heartbeat loss to check overlapping attempts and stale reports. [#6][second] kills a replacement after a retry or restart has already been used. Zero-budget cases alone cannot detect a missing budget increment.
+- **Planned** · [#6][second] kills a replacement after a retry or restart has already been used. Zero-budget cases alone cannot detect a missing budget increment.
 
 ## Recording an unexpected result
 
@@ -76,3 +92,7 @@ Copy this block into the relevant maintained feature document.
 [death]: https://github.com/miteshjoshi/mini-ray/blob/ead65e851fec27c721db411341e8513b4255287f/crates/mini-ray-worker/src/process_recovery.rs#L403
 [fix]: https://github.com/miteshjoshi/mini-ray/commit/7dfde3fdc97b2d067a338b6980a9f1d49411eb05
 [worker]: https://github.com/miteshjoshi/mini-ray/blob/ead65e851fec27c721db411341e8513b4255287f/crates/mini-ray-worker/src/lib.rs#L207
+[tracing]: https://github.com/miteshjoshi/mini-ray/commit/74a50a1240fc3a0b511328f17c9fe41e8fb27875
+[overlap]: https://github.com/miteshjoshi/mini-ray/blob/74a50a1240fc3a0b511328f17c9fe41e8fb27875/crates/mini-ray-worker/tests/lifecycle.rs#L148
+[stolen]: https://github.com/miteshjoshi/mini-ray/blob/74a50a1240fc3a0b511328f17c9fe41e8fb27875/crates/mini-ray-worker/tests/lifecycle.rs#L271
+[actor-trace]: https://github.com/miteshjoshi/mini-ray/blob/74a50a1240fc3a0b511328f17c9fe41e8fb27875/crates/mini-ray-worker/tests/lifecycle.rs#L342

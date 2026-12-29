@@ -44,6 +44,13 @@ Actor method leases are intentionally not spawned onto the stateless path. They 
 
 Workers track in-flight stateless tasks and actor methods with a shared counter. They also track leases accepted from the head but not yet started as a local `queued` count. The worker run loop sends heartbeats from a separate async task, so long-running task execution does not prevent the head from seeing current load counts.
 
+## Task lifecycle tracing
+
+Use [task lifecycle tracing](lifecycle-tracing.md) to correlate scheduler
+decisions with worker reports across steals and retries. The
+[heartbeat-loss experiment](lifecycle-tracing.md#reproduce-heartbeat-loss)
+keeps the old handler alive while a replacement executes the same task.
+
 ## Worker process recovery
 
 Run the separate-process regression from the repository root. It also runs in

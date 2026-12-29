@@ -39,7 +39,8 @@ The scheduler tracks object availability and internal task dependency references
 
 See the [architecture guide](docs/architecture.md) for runtime behavior and the
 [capability matrix](docs/capability-evidence.md) for the tests, assumptions and
-limits behind scheduling and recovery guarantees.
+limits behind scheduling and recovery guarantees. To follow a task across
+workers, [enable lifecycle tracing](docs/lifecycle-tracing.md).
 
 The [real-process benchmark harness](docs/benchmarks.md) measured median throughput of
 80.3 tasks/sec with default 100 ms polling and 800.4 tasks/sec with 10 ms polling
