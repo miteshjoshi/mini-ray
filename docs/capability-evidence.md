@@ -25,7 +25,7 @@ The last two rows share **one test**. The test covers death before start acknowl
 
 ## Where evidence is still missing
 
-- **Implemented** · [`Worker::execute_leases`][worker] skips dispatch on a `StartTask` transport error. The worker's run loop then exits with an error and unregisters. Unregistering uses one of the task's retries, or fails a task with none left even though its handler never ran. This sequence comes from reading the code. The queued-lease test above exercises an explicit rejection. To verify a lost acknowledgement, drop the response after the head accepts the start and check the handler count, worker exit, retry attempt and zero-retry failure.
+- **Implemented** · [`Worker::execute_leases`][worker] skips dispatch on a `StartTask` transport error. Once the batch finishes, `Worker::run` attempts to unregister and returns an error. If the request never reaches the head, heartbeat expiry can still reclaim the assignment. When the head removes the worker, a task it still owns consumes a retry or fails if none remain, even if its handler never ran. This sequence comes from reading the code. The queued-lease test above exercises an explicit rejection. To verify a lost acknowledgement, drop the response after the head accepts the start and check the handler count, worker exit, retry attempt and zero-retry failure.
 - **Planned** · [#5][loss] keeps the old handler alive during heartbeat loss to check overlapping attempts and stale reports. [#6][second] kills a replacement after a retry or restart has already been used. Zero-budget cases alone cannot detect a missing budget increment.
 
 ## Recording an unexpected result
