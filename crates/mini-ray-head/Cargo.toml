@@ -6,6 +6,8 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+tracing.workspace = true
+tracing-subscriber.workspace = true
 clap.workspace = true
 mini-ray-core.workspace = true
 mini-ray-object-store.workspace = true

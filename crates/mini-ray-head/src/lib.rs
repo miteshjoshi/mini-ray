@@ -611,6 +611,7 @@ fn task_lease_from_spec(spec: TaskSpec, actor_meta: Option<ActorTaskLeaseMeta>) 
         output_id: spec.output_id.to_string(),
         attempt: spec.attempt,
         assignment_id: spec.assignment_id,
+        actor_sequence: spec.actor_sequence,
         actor_id,
         actor_type,
         method_id,

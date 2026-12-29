@@ -2,6 +2,22 @@ use mini_ray_core::{ActorId, MiniRayError, ObjectId, Result, TaskId, TaskSpec, W
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
+// Emit decisions where the head changes state. Never format a spec, handler
+// error or payload: only identifiers and controlled lifecycle fields belong here.
+macro_rules! task_event {
+    ($event:expr, $spec:expr, $($fields:tt)*) => {{
+        let spec = &$spec;
+        tracing::info!(
+            target: "mini_ray::lifecycle",
+            source = "head", event = $event,
+            task_id = %spec.task_id, attempt = spec.attempt,
+            actor_id = spec.actor_id.map(tracing::field::display),
+            actor_sequence = spec.actor_sequence,
+            $($fields)*
+        );
+    }};
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskState {
     Pending,
@@ -190,6 +206,7 @@ impl Scheduler {
             .iter()
             .find(|input| !self.is_available(**input) && self.output_failure(**input).is_some());
         let state = if let Some(input) = failed_input {
+            task_event!("failed", spec, cause = "dependency");
             TaskState::Failed(format!("dependency {input} failed"))
         } else if self.dependencies_ready(&spec) {
             self.ready.push_back(spec.task_id);
@@ -250,9 +267,13 @@ impl Scheduler {
 
         let mut assigned = Vec::new();
         for _ in 0..available {
-            let Some(task_id) = self
+            let Some((task_id, previous)) = self
                 .pop_ready_for_worker(worker_id)
-                .or_else(|| self.steal_from_busiest(worker_id))
+                .map(|id| (id, None))
+                .or_else(|| {
+                    self.steal_from_busiest(worker_id)
+                        .map(|(id, owner)| (id, Some(owner)))
+                })
             else {
                 break;
             };
@@ -261,8 +282,15 @@ impl Scheduler {
                     self.actor_owners.entry(actor).or_insert(worker_id);
                 }
                 self.last_assignment += 1;
+                let old_assignment_id = record.spec.assignment_id;
                 record.spec.assignment_id = self.last_assignment;
                 record.state = TaskState::Leased(worker_id);
+                if let Some(old_worker_id) = previous {
+                    task_event!("stolen", record.spec, worker_id = %worker_id,
+                        old_worker_id = %old_worker_id, new_worker_id = %worker_id,
+                        old_assignment_id, assignment_id = self.last_assignment);
+                }
+                task_event!("leased", record.spec, worker_id = %worker_id, assignment_id = self.last_assignment);
                 assigned.push(record.spec.clone());
             }
             if let Some(worker) = self.workers.get_mut(&worker_id) {
@@ -279,21 +307,26 @@ impl Scheduler {
         task_id: TaskId,
         assignment_id: u64,
     ) -> Result<()> {
-        let record = self
-            .tasks
-            .get_mut(&task_id)
-            .ok_or_else(|| MiniRayError::Scheduler(format!("unknown task {task_id}")))?;
+        let Some(record) = self.tasks.get_mut(&task_id) else {
+            self.rejected("start_rejected", worker_id, task_id, assignment_id);
+            return Err(MiniRayError::Scheduler(format!("unknown task {task_id}")));
+        };
         if record.spec.assignment_id == assignment_id {
             match record.state {
                 TaskState::Leased(owner) if owner == worker_id => {
                     record.state = TaskState::Running(worker_id);
+                    task_event!("started", record.spec, worker_id = %worker_id, assignment_id);
                     return Ok(());
                 }
                 // A retry after a lost acknowledgement confirms the same start.
-                TaskState::Running(owner) if owner == worker_id => return Ok(()),
+                TaskState::Running(owner) if owner == worker_id => {
+                    task_event!("start_repeated", record.spec, worker_id = %worker_id, assignment_id);
+                    return Ok(());
+                }
                 _ => {}
             }
         }
+        self.rejected("start_rejected", worker_id, task_id, assignment_id);
         Err(MiniRayError::Scheduler(format!(
             "task {task_id} is not leased to worker {worker_id} for assignment {assignment_id}"
         )))
@@ -310,6 +343,7 @@ impl Scheduler {
         self.remove_worker_lease(worker_id, task_id);
         if let Some(record) = self.tasks.get_mut(&task_id) {
             record.state = TaskState::Finished;
+            task_event!("completed", record.spec, worker_id = %worker_id, assignment_id);
         }
         self.object_available(output_id);
         self.record_terminal_task(task_id);
@@ -323,8 +357,13 @@ impl Scheduler {
         assignment_id: u64,
         output_id: ObjectId,
     ) -> Result<()> {
-        let record = self.running_assignment(worker_id, task_id, assignment_id)?;
+        let record = self
+            .running_assignment(worker_id, task_id, assignment_id)
+            .inspect_err(|_| {
+                self.rejected("completion_rejected", worker_id, task_id, assignment_id)
+            })?;
         if record.spec.output_id != output_id {
+            self.rejected("output_rejected", worker_id, task_id, assignment_id);
             return Err(MiniRayError::Scheduler(format!(
                 "incorrect output for task {task_id}"
             )));
@@ -339,18 +378,25 @@ impl Scheduler {
         assignment_id: u64,
         error: String,
     ) -> Result<()> {
-        self.running_assignment(worker_id, task_id, assignment_id)?;
+        self.running_assignment(worker_id, task_id, assignment_id)
+            .inspect_err(|_| {
+                self.rejected("failure_rejected", worker_id, task_id, assignment_id)
+            })?;
         self.remove_worker_lease(worker_id, task_id);
         let record = self
             .tasks
             .get_mut(&task_id)
             .ok_or_else(|| MiniRayError::Scheduler(format!("unknown task {task_id}")))?;
+        task_event!("failure_reported", record.spec, worker_id = %worker_id, assignment_id);
         if record.spec.attempt < record.spec.max_retries {
+            task_event!("retry_scheduled", record.spec, worker_id = %worker_id,
+                assignment_id, next_attempt = record.spec.attempt + 1);
             record.spec.attempt += 1;
             record.state = TaskState::Ready;
             self.ready.push_back(task_id);
         } else {
             record.state = TaskState::Failed(error);
+            task_event!("failed", record.spec, worker_id = %worker_id, assignment_id);
             self.record_terminal_task(task_id);
         }
         Ok(())
@@ -370,6 +416,7 @@ impl Scheduler {
                     self.ready.retain(|ready| ready != task_id);
                     if let Some(record) = self.tasks.get_mut(task_id) {
                         record.state = TaskState::Failed(error.clone());
+                        task_event!("failed", record.spec, cause = "cancelled");
                         failed.push(*task_id);
                         self.record_terminal_task(*task_id);
                     }
@@ -378,6 +425,8 @@ impl Scheduler {
                     self.remove_worker_lease(worker_id, *task_id);
                     if let Some(record) = self.tasks.get_mut(task_id) {
                         record.state = TaskState::Failed(error.clone());
+                        task_event!("failed", record.spec, cause = "cancelled",
+                            worker_id = %worker_id, assignment_id = record.spec.assignment_id);
                         failed.push(*task_id);
                         self.record_terminal_task(*task_id);
                     }
@@ -488,9 +537,12 @@ impl Scheduler {
 
         let mut expiries = Vec::with_capacity(expired.len());
         for worker_id in expired {
-            if let Some(expiry) =
-                self.remove_worker(worker_id, "worker heartbeat expired".to_string())
-            {
+            tracing::info!(target: "mini_ray::lifecycle", source = "head", event = "worker_expired", worker_id = %worker_id);
+            if let Some(expiry) = self.release_worker(
+                worker_id,
+                "worker heartbeat expired".to_string(),
+                "lease_expired",
+            ) {
                 expiries.push(expiry);
             }
         }
@@ -501,6 +553,15 @@ impl Scheduler {
         &mut self,
         worker_id: WorkerId,
         failure_reason: String,
+    ) -> Option<WorkerExpiry> {
+        self.release_worker(worker_id, failure_reason, "lease_released")
+    }
+
+    fn release_worker(
+        &mut self,
+        worker_id: WorkerId,
+        failure_reason: String,
+        event: &'static str,
     ) -> Option<WorkerExpiry> {
         let worker = self.workers.remove(&worker_id)?;
         let mut expiry = WorkerExpiry {
@@ -527,13 +588,18 @@ impl Scheduler {
         for task_id in worker.leased {
             if let Some(record) = self.tasks.get_mut(&task_id) {
                 if matches!(record.state, TaskState::Leased(_) | TaskState::Running(_)) {
+                    let assignment_id = record.spec.assignment_id;
+                    task_event!(event, record.spec, worker_id = %worker_id, assignment_id);
                     if record.spec.attempt < record.spec.max_retries {
+                        task_event!("retry_scheduled", record.spec, worker_id = %worker_id,
+                            assignment_id, next_attempt = record.spec.attempt + 1);
                         record.spec.attempt += 1;
                         record.state = TaskState::Ready;
                         self.ready.push_back(task_id);
                         expiry.retried_tasks.push(task_id);
                     } else {
                         record.state = TaskState::Failed(failure_reason.clone());
+                        task_event!("failed", record.spec, worker_id = %worker_id, assignment_id);
                         expiry.failed_tasks.push(task_id);
                         self.record_terminal_task(task_id);
                     }
@@ -582,6 +648,7 @@ impl Scheduler {
                     continue;
                 }
                 record.state = TaskState::Failed(format!("dependency {input} failed"));
+                task_event!("failed", record.spec, cause = "dependency");
                 failed.push_back(record.spec.output_id);
                 self.terminal_tasks.push_back(task);
                 self.release_task_dependencies(task);
@@ -610,7 +677,7 @@ impl Scheduler {
             .unwrap_or(0)
     }
 
-    fn steal_from_busiest(&mut self, thief: WorkerId) -> Option<TaskId> {
+    fn steal_from_busiest(&mut self, thief: WorkerId) -> Option<(TaskId, WorkerId)> {
         if self
             .workers
             .get(&thief)
@@ -642,7 +709,7 @@ impl Scheduler {
         if let Some(record) = self.tasks.get_mut(&task_id) {
             record.state = TaskState::Ready;
         }
-        Some(task_id)
+        Some((task_id, victim_id))
     }
 
     fn pop_ready_for_worker(&mut self, worker_id: WorkerId) -> Option<TaskId> {
@@ -709,6 +776,31 @@ impl Scheduler {
         if let Some(worker) = self.workers.get_mut(&worker_id) {
             worker.leased.retain(|leased| *leased != task_id);
         }
+    }
+
+    // The reporter may hold an older grant than the one in the task record.
+    // Recover its attempt from the lease event, never from a newer assignment.
+    fn rejected(
+        &self,
+        event: &'static str,
+        worker_id: WorkerId,
+        task_id: TaskId,
+        assignment_id: u64,
+    ) {
+        let record = self.tasks.get(&task_id);
+        let spec = record.map(|r| &r.spec);
+        let current_assignment_id = record.and_then(|r| match r.state {
+            TaskState::Ready | TaskState::Pending => None,
+            _ => Some(r.spec.assignment_id),
+        });
+        tracing::info!(
+            target: "mini_ray::lifecycle", source = "head", event,
+            task_id = %task_id, worker_id = %worker_id, assignment_id,
+            current_attempt = spec.map(|s| s.attempt),
+            current_assignment_id,
+            actor_id = spec.and_then(|s| s.actor_id).map(tracing::field::display),
+            actor_sequence = spec.and_then(|s| s.actor_sequence),
+        );
     }
 
     fn running_assignment(
