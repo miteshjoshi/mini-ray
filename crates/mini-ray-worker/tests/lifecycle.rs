@@ -20,7 +20,7 @@ use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 use tonic::transport::Channel;
 
-const LIMIT: Duration = Duration::from_secs(30);
+const LIMIT: Duration = Duration::from_secs(45);
 
 struct Cluster {
     url: String,
@@ -167,8 +167,9 @@ async fn live_worker_loses_heartbeats() {
             let first = cluster.event("leased", &old_id);
             assert_eq!(first["attempt"], 0);
             // Drive this registered worker's heartbeat RPCs separately from its
-            // poll. Stop only the heartbeats and keep the handler blocked.
-            for _ in 0..2 {
+            // poll. Outlast the head's 10-second timeout so the lease survives
+            // only if heartbeats renew it. Then stop them and keep A blocked.
+            for _ in 0..12 {
                 cluster
                     .rpc
                     .heartbeat(HeartbeatRequest {
@@ -178,8 +179,15 @@ async fn live_worker_loses_heartbeats() {
                     })
                     .await
                     .unwrap();
-                sleep(Duration::from_millis(100)).await;
+                sleep(Duration::from_secs(1)).await;
             }
+            assert!(
+                !cluster
+                    .events()
+                    .iter()
+                    .any(|e| e["event"] == "lease_expired"),
+                "heartbeats must keep the lease alive"
+            );
             // A replacement poll could cause cleanup itself. Wait for the
             // background loop's decision before even registering a replacement.
             while !cluster.events().iter().any(|e| {

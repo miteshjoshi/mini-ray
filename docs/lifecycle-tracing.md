@@ -29,6 +29,10 @@ worker it prints `42`. The lifecycle events omit arguments, results and handler
 error text. Leave `RUST_LOG` unset to suppress these info events or use
 `RUST_LOG=off` to disable logging. Library callers supply their own subscriber.
 
+The head writes lifecycle events to stderr while holding its state lock. A
+slow or blocked log reader can therefore delay scheduling and heartbeats. Write
+to a local file as above, or drain the pipe promptly.
+
 To inspect one task, take its `task_id` from a `leased` event. With `jq` installed,
 replace `TASK_ID` below with that value.
 
@@ -56,7 +60,9 @@ wall-clock timestamps alone cannot establish ownership.
 
 For a rejection, `assignment_id` identifies the submitted grant. Look up
 its attempt on the matching `leased` event. The head includes its own
-`current_attempt` and `current_assignment_id` when available. A pending task that
+`current_attempt` and `current_assignment_id` when available. After a terminal
+failure or completion these fields describe the task's last grant, which can be
+the rejected one. They do not mean that the grant is still active. A pending task that
 fails because of a dependency may have no worker or assignment.
 
 ## Reproduce heartbeat loss
@@ -71,8 +77,9 @@ path. To run only the overlap case, append
 `live_worker_loses_heartbeats -- --exact` to the command.
 
 1. `live_worker_loses_heartbeats` waits for A's handler to increment a shared
-   counter and block. The fixture sends two acknowledged heartbeat RPCs on
-   behalf of A, then stops sending them. A stays alive.
+   counter and block. The fixture sends an acknowledged heartbeat RPC on
+   behalf of A every second for 12 seconds. The lease must outlive the
+   10-second timeout. The fixture then stops the heartbeats. A stays alive.
 2. The test waits for the head's background `lease_expired` event before
    registering B. Polling any earlier could trigger cleanup itself.
 3. B starts the same task on attempt 1 with a fresh assignment. Both handlers
@@ -81,7 +88,7 @@ path. To run only the overlap case, append
 4. B publishes its result. A is released and sends its own late completion.
    The head rejects it and the client still reads B's value.
 
-The regression normally takes about 11 seconds with the default expiry
+The regression normally takes about 22 seconds with the default expiry
 timeout. It models missing heartbeats while other RPCs work. It does not
 simulate a full network partition. The [process-death test](architecture.md#worker-process-recovery)
 covers a different failure.
