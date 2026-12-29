@@ -6,7 +6,7 @@ Use this matrix alongside the [runtime architecture](architecture.md). **Verifie
 
 On **2026-10-10**, 83 workspace tests passed at [`e9b2ea6`][old]. That historical run covered [expiry without another poll][old-expiry] and [stealing after a manual transition to `Running`][old-steal]. The [protocol][old-proto] had no `StartTask` acknowledgement. The [worker tests][old-worker] ran in one process, leaving recovery after abrupt process death unverified.
 
-On 2026-12-24 the in-process gRPC probe [`running_work_can_be_stolen`](specular-review/2026-12-24/routing.rs#L205) exposed an [implementation defect at `1e92c09`](specular-review/2026-12-24/analysis-report.md#findings-in-recommended-repair-order). A second worker ran a handler that had already started on the first. The scheduler excluded `Running` tasks, but the head still saw a queued lease. The [worker fix][worker] requires the head to accept `StartTask` before dispatch.
+On 2026-12-24 the in-process gRPC probe [`running_work_can_be_stolen`](specular-review/2026-12-24/routing.rs#L205) exposed an [implementation defect at `1e92c09`](specular-review/2026-12-24/analysis-report.md#findings-in-recommended-repair-order). A second worker ran a handler that had already started on the first. The scheduler excluded `Running` tasks, but the head still saw a queued lease. The [fix at `7dfde3f`][fix] requires the head to accept `StartTask` before dispatch.
 
 ## Verified behavior
 
@@ -14,25 +14,25 @@ On 2026-12-24 the in-process gRPC probe [`running_work_can_be_stolen`](specular-
 
 | Guarantee | Evidence | Assumptions and limits | Revisit when |
 | --- | --- | --- | --- |
-| The head requeues an expired lease without another worker poll. | Local · [`liveness_loop_expires_workers_without_poll_requests`][expiry] | The head loop runs with a shortened interval and an artificially aged heartbeat. This isolates the timer decision. | Cleanup moves or its cadence changes. |
+| The head requeues an expired lease without another worker poll if the task has a retry left. | Local · [`liveness_loop_expires_workers_without_poll_requests`][expiry] | The head loop runs with a shortened interval and an artificially aged heartbeat. The task has one retry. With none left, expiry fails it. This isolates the timer decision. | Cleanup moves or its cadence changes. |
 | Ordinary stealing skips a running task and can take a queued lease. | Local · [`idle_worker_steals_queued_not_running_task`][steal] | The test calls `mark_running` directly. It bypasses the worker. | Lease selection or task states change. |
 | A second worker cannot steal either of two running handlers. The original worker skips a queued lease stolen before start. | In-process gRPC · [`running_work_cannot_be_stolen`][running] and [`worker_skips_a_lease_stolen_before_start`][queued] | Two healthy workers use the start handshake. No heartbeat expires. | Start acknowledgement or dispatch order changes. |
 | An old assignment cannot publish a result or fail the current task, even after ownership returns to the same worker. | Local · [`stale_reports_cannot_replace_a_same_worker_retry`][retry] and [`returning_to_the_same_worker_does_not_revive_an_old_assignment`][transfer] | Direct calls inject stale reports across retries and transfers from A to B and back. Rejecting a report cannot undo a handler's external effects. | Assignment IDs, reporting or retry accounting change. |
-| After a worker dies, a replacement completes both running and unstarted work with fresh assignments. A task with zero retries returns a terminal failure. | Separate-process · [`process_recovery::worker_death`][death] | The head stays alive through one kill. The replacement starts only after the client observes expiry. | Heartbeats, background expiry or retry budgets change. |
-| An actor restarts from constructor inputs. With zero restarts, outstanding calls fail and new calls are rejected. | Separate-process · [`process_recovery::worker_death`][death] | The head retains constructor input 10. The old value was 15. Adding 3 after reconstruction returns 13. Prior mutations are lost. | Constructor retention, restart policy or checkpointing changes. |
+| After a worker dies, a replacement completes both running and unstarted work with fresh assignments if each task has a retry left. A task with zero retries returns a terminal failure. | Separate-process · [`process_recovery::worker_death`][death] | Recovered tasks have one retry, the client default. A retried handler runs again from the start, so its external effects can happen twice. The head stays alive through one kill. The replacement starts only after the client observes expiry. | Heartbeats, background expiry or retry budgets change. |
+| An actor with a restart left is rebuilt from its constructor inputs. With zero restarts, the `create_actor` default, outstanding calls fail and new calls are rejected. | Separate-process · [`process_recovery::worker_death`][death] | The recovered actor has one restart, set through `create_actor_with_restarts`, and its interrupted call has one retry. The head retains constructor input 10. The old value was 15. Adding 3 after reconstruction returns 13. Prior mutations are lost. | Constructor retention, restart policy or checkpointing changes. |
 
 The last two rows share **one test**. The test covers death before start acknowledgement and during execution. The interval between acknowledgement and handler entry remains untested. See the [reproduction command and process sequence](architecture.md#worker-process-recovery).
 
 ## Where evidence is still missing
 
-- **Implemented** · [`Worker::execute_leases`][worker] skips dispatch on a `StartTask` transport error. The queued-lease test above exercises an explicit rejection. To verify a lost acknowledgement, drop the response after the head accepts the start and count handler invocations and failure reports.
+- **Implemented** · [`Worker::execute_leases`][worker] skips dispatch on a `StartTask` transport error. The worker's run loop then exits with an error and unregisters. Unregistering uses one of the task's retries, or fails a task with none left even though its handler never ran. This sequence comes from reading the code. The queued-lease test above exercises an explicit rejection. To verify a lost acknowledgement, drop the response after the head accepts the start and check the handler count, worker exit, retry attempt and zero-retry failure.
 - **Planned** · [#5][loss] keeps the old handler alive during heartbeat loss to check overlapping attempts and stale reports. [#6][second] kills a replacement after a retry or restart has already been used. Zero-budget cases alone cannot detect a missing budget increment.
 
 ## Recording an unexpected result
 
 Reduce the failure to the smallest repeatable sequence. Keep the observation that distinguishes the old behavior from the repair. When changing a guarantee, update its row with the new evidence and preserve the scope of earlier results.
 
-For example, the first death test at [`76caac5`][once] sent a single heartbeat. Delaying the kill until after expiry still let the test pass. This was a **verification gap**. [`27bf3d6`][loop] kept the production heartbeat loop running. In a separate-process check on 2026-12-29, killing the worker allowed recovery in about 11 seconds. Delaying the kill made the expiry check time out after 25 seconds, as expected. Repeat both checks if the fixture's heartbeat behavior changes.
+For example, the first death test at [`76caac5`][once] sent a single heartbeat. Delaying the kill until after expiry still let the test pass. This was a **verification gap**. [`27bf3d6`][loop] kept the production heartbeat loop running. In a separate-process check on 2026-12-29, killing the worker allowed recovery in about 11 seconds. Delaying the kill made the expiry check time out after 25 seconds, as expected. To repeat the delayed-kill check, temporarily move `victim.terminate()` and its exit-status assertions in `scenario` to just before the replacement starts. The test should then fail. Repeat both checks if the fixture's heartbeat behavior changes.
 
 ### Learning entry template
 
@@ -74,4 +74,5 @@ Copy this block into the relevant maintained feature document.
 [retry]: https://github.com/miteshjoshi/mini-ray/blob/ead65e851fec27c721db411341e8513b4255287f/crates/mini-ray-head/tests/leases.rs#L125
 [transfer]: https://github.com/miteshjoshi/mini-ray/blob/ead65e851fec27c721db411341e8513b4255287f/crates/mini-ray-scheduler/src/lib.rs#L1184
 [death]: https://github.com/miteshjoshi/mini-ray/blob/ead65e851fec27c721db411341e8513b4255287f/crates/mini-ray-worker/src/process_recovery.rs#L403
+[fix]: https://github.com/miteshjoshi/mini-ray/commit/7dfde3fdc97b2d067a338b6980a9f1d49411eb05
 [worker]: https://github.com/miteshjoshi/mini-ray/blob/ead65e851fec27c721db411341e8513b4255287f/crates/mini-ray-worker/src/lib.rs#L207
