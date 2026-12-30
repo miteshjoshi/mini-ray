@@ -1,8 +1,8 @@
 TLC2 Version 2026.12.27.014309 (rev: 52a6ba2)
-Running breadth-first search Model-Checking with fp 0 and seed 4958363056143516308 with 1 worker on 8 cores with 512MB heap and 64MB offheap memory [pid: 17164] (Mac OS X 26.0.1 aarch64, Homebrew 25.0.1 64bit, MSBDiskFPSet, DiskStateQueue).
-Starting... (2026-12-30 11:30:52)
+Running breadth-first search Model-Checking with fp 0 and seed -923567378341110920 with 1 worker on 8 cores with 512MB heap and 64MB offheap memory [pid: 40899] (Mac OS X 26.0.1 aarch64, Homebrew 25.0.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Starting... (2026-12-30 12:29:59)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-30 11:30:52.
+Finished computing initial states: 1 distinct state generated at 2026-12-30 12:29:59.
 Model checking completed. No error has been found.
   Estimates of the probability that TLC did not check all reachable states
   because two distinct states had the same fingerprint:
@@ -10,4 +10,4 @@ Model checking completed. No error has been found.
 719 states generated, 224 distinct states found, 0 states left on queue.
 The depth of the complete state graph search is 12.
 The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 5 and the 95th percentile is 3).
-Finished in 00s at (2026-12-30 11:30:52)
+Finished in 00s at (2026-12-30 12:29:59)

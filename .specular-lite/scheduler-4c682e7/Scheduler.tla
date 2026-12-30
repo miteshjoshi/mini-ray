@@ -121,10 +121,14 @@ Lose(w) ==
     /\ pin' = IF pin = w THEN 0 ELSE pin
     /\ UNCHANGED <<grant,serial,submitted>>
 
-Regular ==
-    \/ \E t \in J: Submit(t) \/ Start(t) \/ Report(t,TRUE) \/ Report(t,FALSE)
+\* Separate failed reports so the checker can observe the request directly.
+WithoutFailureReport ==
+    \/ \E t \in J: Submit(t) \/ Start(t) \/ Report(t,TRUE)
     \/ InputAvailable
     \/ \E w \in live: Lose(w)
-Next == Regular \/ \E w \in live: Poll(w)
+Next ==
+    \/ WithoutFailureReport
+    \/ \E t \in J: Report(t,FALSE)
+    \/ \E w \in live: Poll(w)
 Spec == Init /\ [][Next]_vars
 =====================================================================

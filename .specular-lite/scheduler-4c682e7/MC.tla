@@ -9,13 +9,11 @@ MCInit == Init /\ audit = [steal |-> TRUE, terminal |-> TRUE,
 \* An active task can lose its owner through failure, successful completion
 \* or removal. Cancellation of an actor follows that retry decision.
 Lost(t) == phase[t] \in Active /\ owner[t] \notin live'
-HandlerFailed(t) == phase[t] = "running" /\ owner[t] \in live'
-                      /\ phase'[t] \in {"ready","failed"}
-Consumes(t) == Lost(t) \/ HandlerFailed(t)
-RetryOK(t) ==
-    /\ attempt'[t] = IF Consumes(t) /\ attempt[t] < RetryLimit
+RetryOK(t,failedTask) ==
+    LET consumes == Lost(t) \/ t = failedTask IN
+    /\ attempt'[t] = IF consumes /\ attempt[t] < RetryLimit
                      THEN attempt[t]+1 ELSE attempt[t]
-    /\ Consumes(t) => phase'[t] =
+    /\ consumes => phase'[t] =
          IF attempt[t] = RetryLimit \/ (t \in Calls /\ broken')
          THEN "failed" ELSE "ready"
 PinLost == pin # 0 /\ pin \notin live'
@@ -25,18 +23,23 @@ RestartOK ==
     /\ broken' = (broken \/ (PinLost /\ restarts = RestartLimit))
     /\ (pin # 0 /\ ~PinLost) => pin' = pin
     /\ PinLost => pin' = 0
-MCNext ==
-    /\ (Regular \/ (serial < MaxGrants /\ \E w \in live: Poll(w)))
-    /\ audit' = [
+\* Pass the task from Report(t,FALSE), never infer failure from phase'.
+\* Zero is outside J and denotes a step without a handler failure report.
+Audit(failedTask) ==
+    audit' = [
        steal |-> \A t \in J: (phase[t] = "running" /\ owner'[t] # 0)
                                => (owner'[t] = owner[t] /\ phase'[t] = "running"),
        terminal |-> \A t \in J: phase[t] \in EndStates => phase'[t] = phase[t],
-       retry |-> \A t \in J: RetryOK(t),
+       retry |-> \A t \in J: RetryOK(t,failedTask),
        restart |-> RestartOK,
        fresh |-> \A t \in J:
          IF owner'[t] # 0 /\ owner'[t] # owner[t]
          THEN grant'[t] = serial+1 /\ serial' = serial+1
          ELSE grant'[t] = grant[t] ]
+MCNext ==
+    \/ /\ (WithoutFailureReport \/ (serial < MaxGrants /\ \E w \in live: Poll(w)))
+       /\ Audit(0)
+    \/ \E t \in J: Report(t,FALSE) /\ Audit(t)
 
 TypeOK ==
     /\ phase \in [J -> ({"new","pending","ready"} \cup Active \cup EndStates)]
@@ -62,8 +65,9 @@ Fencing ==
            running == current /\ phase[t] = "running"
        IN /\ AcceptStart(t,w,a) = current
           /\ AcceptReport(t,w,a) = running
-          /\ AcceptOutput(t,w,a,t) = running
-          /\ ~AcceptOutput(t,w,a,0)
+          \* Zero is unrelated. Each positive ID belongs to exactly one task.
+          /\ \A out \in 0..JobCount:
+                AcceptOutput(t,w,a,out) = (running /\ out = t)
 ActorOrder ==
     \A t \in Calls: phase[t] \in Active =>
         /\ pin = owner[t]

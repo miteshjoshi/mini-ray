@@ -1,8 +1,8 @@
 TLC2 Version 2026.12.27.014309 (rev: 52a6ba2)
-Running breadth-first search Model-Checking with fp 0 and seed 6340848213986000422 with 1 worker on 8 cores with 512MB heap and 64MB offheap memory [pid: 17489] (Mac OS X 26.0.1 aarch64, Homebrew 25.0.1 64bit, MSBDiskFPSet, DiskStateQueue).
-Starting... (2026-12-30 11:33:26)
+Running breadth-first search Model-Checking with fp 0 and seed 8834870766864519445 with 1 worker on 8 cores with 512MB heap and 64MB offheap memory [pid: 40823] (Mac OS X 26.0.1 aarch64, Homebrew 25.0.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Starting... (2026-12-30 12:29:49)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-30 11:33:26.
+Finished computing initial states: 1 distinct state generated at 2026-12-30 12:29:50.
 Error: Invariant QueuedStealsOnly is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -24,7 +24,7 @@ State 1: <Initial predicate>
 /\ attempt = <<0, 0>>
 /\ owner = <<0, 0>>
 
-State 2: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+State 2: <MCNext line 40, col 8 to line 41, col 18 of module MC>
 /\ phase = <<"ready", "new">>
 /\ ready = <<1>>
 /\ submitted = 1
@@ -43,7 +43,7 @@ State 2: <MCNext line 29, col 5 to line 39, col 36 of module MC>
 /\ attempt = <<0, 0>>
 /\ owner = <<0, 0>>
 
-State 3: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+State 3: <MCNext line 40, col 8 to line 41, col 18 of module MC>
 /\ phase = <<"ready", "ready">>
 /\ ready = <<1, 2>>
 /\ submitted = 2
@@ -62,7 +62,7 @@ State 3: <MCNext line 29, col 5 to line 39, col 36 of module MC>
 /\ attempt = <<0, 0>>
 /\ owner = <<0, 0>>
 
-State 4: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+State 4: <MCNext line 40, col 8 to line 41, col 18 of module MC>
 /\ phase = <<"leased", "ready">>
 /\ ready = <<2>>
 /\ submitted = 2
@@ -81,7 +81,7 @@ State 4: <MCNext line 29, col 5 to line 39, col 36 of module MC>
 /\ attempt = <<0, 0>>
 /\ owner = <<1, 0>>
 
-State 5: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+State 5: <MCNext line 40, col 8 to line 41, col 18 of module MC>
 /\ phase = <<"running", "ready">>
 /\ ready = <<2>>
 /\ submitted = 2
@@ -100,7 +100,7 @@ State 5: <MCNext line 29, col 5 to line 39, col 36 of module MC>
 /\ attempt = <<0, 0>>
 /\ owner = <<1, 0>>
 
-State 6: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+State 6: <MCNext line 40, col 8 to line 41, col 18 of module MC>
 /\ phase = <<"running", "leased">>
 /\ ready = <<>>
 /\ submitted = 2
@@ -119,7 +119,7 @@ State 6: <MCNext line 29, col 5 to line 39, col 36 of module MC>
 /\ attempt = <<0, 0>>
 /\ owner = <<1, 1>>
 
-State 7: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+State 7: <MCNext line 40, col 8 to line 41, col 18 of module MC>
 /\ phase = <<"leased", "leased">>
 /\ ready = <<>>
 /\ submitted = 2
@@ -138,8 +138,8 @@ State 7: <MCNext line 29, col 5 to line 39, col 36 of module MC>
 /\ attempt = <<0, 0>>
 /\ owner = <<2, 1>>
 
-"CounterExample written: <repo>/.specular-lite/scheduler-4c682e7/output/controls/running-steal/check.log.trace.json"
-196 states generated, 88 distinct states found, 38 states left on queue.
+"CounterExample written: <run>/controls/running-steal/check.log.trace.json"
+191 states generated, 86 distinct states found, 37 states left on queue.
 The depth of the complete state graph search is 7.
-Finished in 00s at (2026-12-30 11:33:26)
-Trace exploration spec path: ./MC_TTrace_1798610606.tla
+Finished in 00s at (2026-12-30 12:29:50)
+Trace exploration spec path: ./MC_TTrace_1798613989.tla

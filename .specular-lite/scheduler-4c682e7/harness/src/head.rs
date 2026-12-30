@@ -325,6 +325,42 @@ async fn retry() {
 }
 
 #[tokio::test]
+async fn report_boundaries() {
+    let mut r = Run::new("report_boundaries", 1, 2, 0, 1, 0, false).await;
+    r.submit().await;
+    r.submit().await;
+    let first = r.poll(1).await.unwrap();
+    let other = r.poll(1).await.unwrap();
+    assert!(r.start(1, &first).await);
+
+    // Keep the right grant but name another submitted task's real output.
+    let mut wrong = first.clone();
+    wrong.output_id = other.output_id.clone();
+    assert!(!r.report(1, &wrong, true).await);
+    assert!(r.start(1, &other).await);
+    assert!(r.report(1, &other, true).await);
+
+    // The second accepted failure must leave no result and no retry.
+    assert!(r.report(1, &first, false).await);
+    let retry = r.poll(1).await.unwrap();
+    assert_eq!(retry.task_id, first.task_id);
+    assert_eq!(retry.attempt, 1);
+    assert!(r.start(1, &retry).await);
+    assert!(r.report(1, &retry, false).await);
+    assert!(r.poll(1).await.is_none());
+    let failure = r
+        .head
+        .get_object(Request::new(GetObjectRequest {
+            object_id: first.output_id,
+        }))
+        .await
+        .unwrap_err();
+    assert_eq!(failure.code(), tonic::Code::FailedPrecondition);
+    assert!(failure.message().contains("handler failure"));
+    r.finish();
+}
+
+#[tokio::test]
 async fn steal() {
     let mut r = Run::new("steal", 2, 2, 0, 1, 0, false).await;
     r.submit().await;

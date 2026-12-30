@@ -9,7 +9,7 @@
     "1",
     "-dumptrace",
     "json",
-    "<repo>/.specular-lite/scheduler-4c682e7/output/contention.log.trace.json",
+    "<run>/baseline/contention/check.log.trace.json",
     "-config",
     "contention.cfg",
     "-fp",
@@ -18,9 +18,9 @@
     "1",
     "MC.tla"
   ],
-  "cwd": "<repo>/.specular-lite/scheduler-4c682e7",
-  "started_at": "2026-12-30T06:01:04.214048+00:00",
-  "pid": 17177,
+  "cwd": "<run>/baseline/contention",
+  "started_at": "2026-12-30T07:00:29.486170+00:00",
+  "pid": 40941,
   "exit_code": 0,
-  "finished_at": "2026-12-30T06:02:42.442563+00:00"
+  "finished_at": "2026-12-30T07:02:34.792659+00:00"
 }

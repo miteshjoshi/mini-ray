@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 MODEL = Path(__file__).resolve().parents[1]
-SCENARIOS = ("retry", "steal", "ordering", "exhaustion", "expiry",
+SCENARIOS = ("retry", "report_boundaries", "steal", "ordering", "exhaustion", "expiry",
              "lost_ack_retry", "lost_ack_zero")
 
 
@@ -50,7 +50,8 @@ def replay(scripts, trace, dest, mismatch=None):
 def controls(scripts, source, out):
     # Derive negative examples only in the new results directory.
     for name, scenario in [("bad-start", "retry"), ("bad-restart", "exhaustion"),
-                           ("bad-final", "steal")]:
+                           ("bad-final", "steal"), ("bad-output", "report_boundaries"),
+                           ("bad-exhaustion", "report_boundaries")]:
         data = rows(source / (scenario + ".ndjson"))
         if name == "bad-start":
             event = next(i for i, row in enumerate(data[1:-1], 1)
@@ -60,6 +61,15 @@ def controls(scripts, source, out):
             event = next(i for i, row in enumerate(data[1:-1], 1)
                          if row["event"]["name"] == "Lose")
             data[event]["event"]["state"]["restarts"] = 0
+        elif name == "bad-output":
+            event = next(i for i, row in enumerate(data[1:-1], 1)
+                         if row["event"]["name"] == "Report" and not row["event"]["msg"]["accepted"])
+            data[event]["event"]["msg"]["accepted"] = True
+        elif name == "bad-exhaustion":
+            event = next(i for i, row in enumerate(data[1:-1], 1)
+                         if row["event"]["state"]["tasks"]
+                         and row["event"]["state"]["tasks"][0]["phase"] == "failed")
+            data[event]["event"]["state"]["tasks"][0]["phase"] = "done"
         else:
             event = len(data) - 2
             data[event]["event"]["state"]["tasks"][0]["phase"] = "running"

@@ -1,8 +1,8 @@
 TLC2 Version 2026.12.27.014309 (rev: 52a6ba2)
-Running breadth-first search Model-Checking with fp 0 and seed 1218948248885657495 with 1 worker on 8 cores with 512MB heap and 64MB offheap memory [pid: 17511] (Mac OS X 26.0.1 aarch64, Homebrew 25.0.1 64bit, MSBDiskFPSet, DiskStateQueue).
-Starting... (2026-12-30 11:33:29)
+Running breadth-first search Model-Checking with fp 0 and seed -8066930001032618660 with 1 worker on 8 cores with 512MB heap and 64MB offheap memory [pid: 40850] (Mac OS X 26.0.1 aarch64, Homebrew 25.0.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Starting... (2026-12-30 12:29:53)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-30 11:33:29.
+Finished computing initial states: 1 distinct state generated at 2026-12-30 12:29:53.
 Error: Invariant FreshAssignments is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -24,7 +24,7 @@ State 1: <Initial predicate>
 /\ attempt = <<0, 0, 0>>
 /\ owner = <<0, 0, 0>>
 
-State 2: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+State 2: <MCNext line 40, col 8 to line 41, col 18 of module MC>
 /\ phase = <<"ready", "new", "new">>
 /\ ready = <<1>>
 /\ submitted = 1
@@ -43,7 +43,7 @@ State 2: <MCNext line 29, col 5 to line 39, col 36 of module MC>
 /\ attempt = <<0, 0, 0>>
 /\ owner = <<0, 0, 0>>
 
-State 3: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+State 3: <MCNext line 40, col 8 to line 41, col 18 of module MC>
 /\ phase = <<"ready", "ready", "new">>
 /\ ready = <<1, 2>>
 /\ submitted = 2
@@ -62,7 +62,7 @@ State 3: <MCNext line 29, col 5 to line 39, col 36 of module MC>
 /\ attempt = <<0, 0, 0>>
 /\ owner = <<0, 0, 0>>
 
-State 4: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+State 4: <MCNext line 40, col 8 to line 41, col 18 of module MC>
 /\ phase = <<"leased", "ready", "new">>
 /\ ready = <<2>>
 /\ submitted = 2
@@ -81,7 +81,7 @@ State 4: <MCNext line 29, col 5 to line 39, col 36 of module MC>
 /\ attempt = <<0, 0, 0>>
 /\ owner = <<1, 0, 0>>
 
-State 5: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+State 5: <MCNext line 40, col 8 to line 41, col 18 of module MC>
 /\ phase = <<"leased", "leased", "new">>
 /\ ready = <<>>
 /\ submitted = 2
@@ -100,7 +100,7 @@ State 5: <MCNext line 29, col 5 to line 39, col 36 of module MC>
 /\ attempt = <<0, 0, 0>>
 /\ owner = <<1, 1, 0>>
 
-State 6: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+State 6: <MCNext line 40, col 8 to line 41, col 18 of module MC>
 /\ phase = <<"leased", "leased", "new">>
 /\ ready = <<>>
 /\ submitted = 2
@@ -119,8 +119,8 @@ State 6: <MCNext line 29, col 5 to line 39, col 36 of module MC>
 /\ attempt = <<0, 0, 0>>
 /\ owner = <<2, 1, 0>>
 
-"CounterExample written: <repo>/.specular-lite/scheduler-4c682e7/output/controls/reused-assignment/check.log.trace.json"
+"CounterExample written: <run>/controls/reused-assignment/check.log.trace.json"
 145 states generated, 66 distinct states found, 33 states left on queue.
 The depth of the complete state graph search is 6.
-Finished in 00s at (2026-12-30 11:33:29)
-Trace exploration spec path: ./MC_TTrace_1798610609.tla
+Finished in 00s at (2026-12-30 12:29:53)
+Trace exploration spec path: ./MC_TTrace_1798613993.tla

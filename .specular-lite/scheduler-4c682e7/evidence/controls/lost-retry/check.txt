@@ -1,8 +1,8 @@
 TLC2 Version 2026.12.27.014309 (rev: 52a6ba2)
-Running breadth-first search Model-Checking with fp 0 and seed -2765367656410896478 with 1 worker on 8 cores with 512MB heap and 64MB offheap memory [pid: 17521] (Mac OS X 26.0.1 aarch64, Homebrew 25.0.1 64bit, MSBDiskFPSet, DiskStateQueue).
-Starting... (2026-12-30 11:33:30)
+Running breadth-first search Model-Checking with fp 0 and seed -4141742405244348031 with 1 worker on 8 cores with 512MB heap and 64MB offheap memory [pid: 40862] (Mac OS X 26.0.1 aarch64, Homebrew 25.0.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Starting... (2026-12-30 12:29:54)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-30 11:33:31.
+Finished computing initial states: 1 distinct state generated at 2026-12-30 12:29:54.
 Error: Invariant RetryAccounting is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
@@ -24,7 +24,7 @@ State 1: <Initial predicate>
 /\ attempt = <<0, 0>>
 /\ owner = <<0, 0>>
 
-State 2: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+State 2: <MCNext line 40, col 8 to line 41, col 18 of module MC>
 /\ phase = <<"ready", "new">>
 /\ ready = <<1>>
 /\ submitted = 1
@@ -43,7 +43,7 @@ State 2: <MCNext line 29, col 5 to line 39, col 36 of module MC>
 /\ attempt = <<0, 0>>
 /\ owner = <<0, 0>>
 
-State 3: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+State 3: <MCNext line 40, col 8 to line 41, col 18 of module MC>
 /\ phase = <<"leased", "new">>
 /\ ready = <<>>
 /\ submitted = 1
@@ -62,7 +62,7 @@ State 3: <MCNext line 29, col 5 to line 39, col 36 of module MC>
 /\ attempt = <<0, 0>>
 /\ owner = <<1, 0>>
 
-State 4: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+State 4: <MCNext line 40, col 8 to line 41, col 18 of module MC>
 /\ phase = <<"ready", "new">>
 /\ ready = <<1>>
 /\ submitted = 1
@@ -81,8 +81,8 @@ State 4: <MCNext line 29, col 5 to line 39, col 36 of module MC>
 /\ attempt = <<0, 0>>
 /\ owner = <<0, 0>>
 
-"CounterExample written: <repo>/.specular-lite/scheduler-4c682e7/output/controls/lost-retry/check.log.trace.json"
+"CounterExample written: <run>/controls/lost-retry/check.log.trace.json"
 33 states generated, 19 distinct states found, 10 states left on queue.
 The depth of the complete state graph search is 4.
-Finished in 00s at (2026-12-30 11:33:31)
-Trace exploration spec path: ./MC_TTrace_1798610610.tla
+Finished in 00s at (2026-12-30 12:29:54)
+Trace exploration spec path: ./MC_TTrace_1798613994.tla

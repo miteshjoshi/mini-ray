@@ -25,7 +25,9 @@ java -cp /path/to/tla2tools.jar tlc2.TLC -workers 1 -fp 0 -config steal.cfg MC.t
 
 ## Which code this checks
 
-The saved traces came from `4c682e7`. `run.sh` instead copies the crates in
+The first seven traces came from `4c682e7`. The report boundaries trace
+was added during review at `5f8378f` with the updated harness. The Rust
+implementation is unchanged between them. `run.sh` copies the crates in
 the **current checkout**, so fresh traces describe that revision. Nothing runs
 the replay automatically. Rerun it after changing scheduler or head transitions.
 To reproduce the original capture, use a separate worktree of this branch and
@@ -50,7 +52,7 @@ python3 harness/replay.py "$out/fresh" --traces "$out/traces" --controls
 
 The first replay uses the committed traces and needs no Rust build or
 network listener. The next two commands collect and validate new events.
-Each output directory must be new. The driver requires all seven cases.
+Each output directory must be new. The driver requires all eight cases.
 For an alternate skill location, pass `--scripts /path/to/specular-lite/scripts`.
 The config header selects the model constants. The footer records the number
 of events. TLC checks `TraceMatched`, the post-state after every event and

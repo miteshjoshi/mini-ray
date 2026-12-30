@@ -46,15 +46,15 @@ the mechanisms that make each check meaningful.
 | Invariants | What is checked | Relevant configurations |
 | --- | --- | --- |
 | `TypeOK`, `QueueIntegrity` | Ready and worker queues agree with task state. No duplicate queue entries or simultaneous owners. Two slots per live worker. | All |
-| `Fencing`, `FreshAssignments` | Starts require a current grant, including repeated starts. Reporting requires running state. Completion checks output identity. Test every worker against grant numbers from zero through one past the latest issued number. | same_worker, transfer, steal |
+| `Fencing`, `FreshAssignments` | Starts require a current grant, including repeated starts. Reporting requires running state. Completion must name the task’s own output. Check all task IDs and the unrelated ID zero. Test every worker against grant numbers from zero through one past the latest issued number. | same_worker, transfer, steal |
 | `QueuedStealsOnly`, `TerminalStable` | A running grant cannot be transferred by a poll. Completed and failed states stay terminal. | transfer, contention, mixed |
-| `RetryAccounting` | Handler failure and removal consume an available retry once. Exhaustion fails the task. Actor cancellation takes precedence over retry eligibility. | zero, steal, exhaust |
+| `RetryAccounting` | Use the reported task ID or the lost lease to check that failure consumes one available retry. Exhaustion fails the task. Actor cancellation takes precedence over retry eligibility. | same_worker, zero, steal, exhaust |
 | `ActorOrder` | Each active call uses the pinned worker and all earlier calls are terminal, including when the first call waits for input. | actor, ordering |
 | `RestartAccounting`, `ActorExhaustion` | Pins persist between calls until loss. Losing a pin consumes a restart or fails the actor, leaving no outstanding call. | zero, exhaust, mixed |
 
 ## Negative controls and dispositions
 
-[check.py](check.py) changes one rule per isolated copy of the model. All ten
+[check.py](check.py) changes one rule per isolated copy of the model. All twelve
 controls produced the expected TLC invariant violation. These are intentional
 model faults. The links lead to the last state change. Each directory includes the TLC counterexample.
 The logs omit parser and expression coverage details, replace local paths
@@ -67,12 +67,21 @@ generates fresh raw logs, receipts and JSON traces.
 | [Accept an old start](evidence/controls/old-start/last-step.txt) | Fencing |
 | [Accept an old report](evidence/controls/old-report/last-step.txt) | Fencing |
 | [Ignore output identity](evidence/controls/wrong-output/last-step.txt) | Fencing |
+| [Allow another submitted task’s output](evidence/controls/cross-task-output/last-step.txt) | Fencing |
+| [Mark an exhausted failure successful](evidence/controls/exhausted-success/last-step.txt) | RetryAccounting |
 | [Reuse the grant on transfer](evidence/controls/reused-assignment/last-step.txt) | FreshAssignments |
 | [Skip a pending earlier call](evidence/controls/skip-order/last-step.txt) | ActorOrder |
 | [Omit a retry increment on removal](evidence/controls/lost-retry/last-step.txt) | RetryAccounting |
 | [Omit a restart increment](evidence/controls/lost-restart/last-step.txt) | RestartAccounting |
 | [Skip all actor cancellation](evidence/controls/missed-cancel/last-step.txt) | RetryAccounting |
 | [Cancel only active methods](evidence/controls/missed-waiter/last-step.txt) | ActorExhaustion |
+
+The earlier checker missed both cross-task completion and a final failure
+reported as success. The revised checker compares every possible output ID
+and passes the failed task directly from the report action to the retry
+check. The [Rust trace](traces/report_boundaries.ndjson) independently
+rejects those two faulty models at events 7 and 13. The original nine
+searches retained the same state counts and depths.
 
 During model development, TLC rejected an [unbound initial Boolean](evidence/draft/steal.txt).
 An [early actor run](evidence/v1/actor.txt) exposed an unassigned next-state
@@ -110,9 +119,9 @@ and [7 head lease tests](evidence/rust-leases.txt) passed. Three replay checks
 
 ## Rust implementation trace validation
 
-[Seven Rust traces](harness/trace-coverage.md) matched all 76 events using
+[Eight Rust traces](harness/trace-coverage.md) matched all 90 events using
 [Trace.tla](Trace.tla). The replay checked scheduler decisions, queue
-contents, assignment identity, attempts and actor state. Three negative
+contents, assignment identity, attempts and actor state. Five negative
 controls failed at the expected events. A separate [post-replay check](MC.cfg)
 found 79,568 distinct states and no invariant violation. Its counts are
 separate from the nine original runs above.

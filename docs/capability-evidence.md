@@ -68,8 +68,10 @@ call without a terminal failure after the second expiry.
 
 ### Lost start acknowledgements and scheduler trace replay
 
-On 2026-12-30, [seven Rust traces](../.specular-lite/scheduler-4c682e7/harness/trace-coverage.md)
-at `4c682e7` matched the bounded scheduler model. In two loopback gRPC
+On 2026-12-30, [eight Rust traces](../.specular-lite/scheduler-4c682e7/harness/trace-coverage.md)
+matched the bounded scheduler model. The [report checks](../.specular-lite/scheduler-4c682e7/traces/report_boundaries.ndjson)
+cover rejection of another task’s output ID and terminal failure after the
+last retry. In two loopback gRPC
 cases, the head accepted `StartTask` and the harness returned `UNAVAILABLE`
 instead of the acknowledgement. [Worker::execute_leases][worker] skipped
 the handler. The worker unregistered and returned the error. With one retry,
