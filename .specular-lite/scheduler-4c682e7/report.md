@@ -107,15 +107,23 @@ ran under a 180-second outer timeout each. [31 scheduler tests](evidence/rust-sc
 and [7 head lease tests](evidence/rust-leases.txt) passed. Three replay checks
 (same_worker, steal and actor) returned the same distinct-state counts.
 
-## Limits and next check
+## Rust implementation trace validation
 
-**Implementation trace validation was not performed.** This is bounded
-safety evidence for the modeled RPC transitions. TLC checks eligibility of
-stale requests as predicates. It does not deliver messages to a real worker.
-The model permits removal after an accepted start without a report, but
-does not establish whether a handler ran after a lost response. A focused
-transport test should drop that response and check handler entry, worker
-exit and retry accounting.
+[Seven Rust traces](harness/trace-coverage.md) matched all 76 events using
+[Trace.tla](Trace.tla). The replay checked scheduler decisions, queue
+contents, assignment identity, attempts and actor state. Three negative
+controls failed at the expected events. A separate [post-replay check](MC.cfg)
+found 79,568 distinct states and no invariant violation. Its counts are
+separate from the nine original runs above.
+
+For the two loopback cases, the head accepted a start but the worker
+received a gRPC error. The original worker never ran the handler and
+unregistered before returning the error. With a retry, the replacement
+ran once and returned 41. With zero retries, the output failed and no
+worker ran the handler. See the [harness](harness/INSTRUMENTATION.md) and
+[results](evidence/replay.txt).
+
+## Limits
 
 Each poll requests one grant. Worker removal occurs one worker at a time.
 The model omits timed heartbeats, re-registration, simultaneous batch expiry,

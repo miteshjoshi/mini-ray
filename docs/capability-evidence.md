@@ -66,9 +66,22 @@ left the replacement at attempt 0. Removing the restart increment in
 [`HeadState::recover_actors`][restart-increment] left the interrupted
 call without a terminal failure after the second expiry.
 
+### Lost start acknowledgements and scheduler trace replay
+
+On 2026-12-30, [seven Rust traces](../.specular-lite/scheduler-4c682e7/harness/trace-coverage.md)
+at `4c682e7` matched the bounded scheduler model. In two loopback gRPC
+cases, the head accepted `StartTask` and the harness returned `UNAVAILABLE`
+instead of the acknowledgement. [Worker::execute_leases][worker] skipped
+the handler. The worker unregistered and returned the error. With one retry,
+the replacement ran attempt 1 once and returned 41. With zero retries,
+the client-facing object lookup failed and the next poll was empty.
+[Reproduce both cases](../.specular-lite/scheduler-4c682e7/harness/INSTRUMENTATION.md).
+
 ## Where evidence is still missing
 
-- **Implemented** · [`Worker::execute_leases`][worker] skips dispatch on a `StartTask` transport error. Once the batch finishes, `Worker::run` attempts to unregister and returns an error. If the request never reaches the head, heartbeat expiry can still reclaim the assignment. When the head removes the worker, a task it still owns consumes a retry or fails if none remain, even if its handler never ran. This sequence comes from reading the code. The queued-lease test above exercises an explicit rejection. To verify a lost acknowledgement, drop the response after the head accepts the start and check the handler count, worker exit, retry attempt and zero-retry failure.
+The loopback cases check a response error with successful unregister.
+The combined case where both the start response and unregister are lost
+still needs a transport test that observes background expiry.
 
 ## Recording an unexpected result
 
@@ -117,7 +130,7 @@ Copy this block into the relevant maintained feature document.
 [transfer]: https://github.com/miteshjoshi/mini-ray/blob/ead65e851fec27c721db411341e8513b4255287f/crates/mini-ray-scheduler/src/lib.rs#L1184
 [death]: https://github.com/miteshjoshi/mini-ray/blob/ead65e851fec27c721db411341e8513b4255287f/crates/mini-ray-worker/src/process_recovery.rs#L403
 [fix]: https://github.com/miteshjoshi/mini-ray/commit/7dfde3fdc97b2d067a338b6980a9f1d49411eb05
-[worker]: https://github.com/miteshjoshi/mini-ray/blob/ead65e851fec27c721db411341e8513b4255287f/crates/mini-ray-worker/src/lib.rs#L207
+[worker]: https://github.com/miteshjoshi/mini-ray/blob/4c682e7d94490e27db95dfcaf32c2e28b450c7d9/crates/mini-ray-worker/src/lib.rs#L207
 [tracing]: https://github.com/miteshjoshi/mini-ray/commit/4e1e72718672af5a7b04ccd40bc8c7c771f827c2
 [overlap]: https://github.com/miteshjoshi/mini-ray/blob/4e1e72718672af5a7b04ccd40bc8c7c771f827c2/crates/mini-ray-worker/tests/lifecycle.rs#L148
 [stolen]: https://github.com/miteshjoshi/mini-ray/blob/4e1e72718672af5a7b04ccd40bc8c7c771f827c2/crates/mini-ray-worker/tests/lifecycle.rs#L279
