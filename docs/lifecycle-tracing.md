@@ -52,11 +52,16 @@ wall-clock timestamps alone cannot establish ownership.
 | Decision | Head events | Worker events |
 | --- | --- | --- |
 | Assign or transfer | `leased`. A `stolen` event connects `old_worker_id` and `old_assignment_id` to `new_worker_id` and `assignment_id`. | The worker must obtain a start acknowledgement. |
-| Start | `started`, `start_repeated`, `start_rejected` | `start_acknowledged`, `start_rejected`, `start_error` |
+| Start | `started`, `start_repeated`, `start_rejected` | `start_acknowledged`, `start_rejected`, `start_error`, `start_timeout` |
 | Finish or fail | `completed`, `failure_reported`, `failed` | `report_completion` or `report_failure`, then `report_accepted`, `report_rejected` or `report_error` |
 | Lose ownership | `worker_expired` identifies the worker. `lease_expired` identifies each lost grant. Explicit removal emits `lease_released`. | An isolated worker can keep executing. |
 | Retry | `retry_scheduled` identifies the old grant and `next_attempt`. Look for a new `leased` event with that attempt. | The replacement reports under its own grant. |
 | Reject a report | `completion_rejected`, `failure_rejected` or `output_rejected` | `report_rejected` indicates a failed precondition. A transport error leaves the outcome uncertain. |
+
+A worker can log `start_timeout` even when the head logged `started` for
+the same assignment. The worker received no acknowledgement by its
+deadline and skipped the handler. Look for `lease_released` or
+`lease_expired` on the head to confirm recovery.
 
 For a rejection, `assignment_id` identifies the submitted grant. Look up
 its attempt on the matching `leased` event. The head includes its own

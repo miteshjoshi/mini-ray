@@ -1,4 +1,4 @@
-//! Drop the reply to an accepted `StartTask`. The worker cannot tell whether
+//! Lose or stall the reply to an accepted `StartTask`. The worker cannot tell whether
 //! it owns the task, so it must not run the handler.
 use mini_ray_client::Client;
 use mini_ray_core::{MiniRayError, ObjectId, ObjectRef};
@@ -25,21 +25,32 @@ use tonic::{
 
 const LIMIT: Duration = Duration::from_secs(20);
 
+#[derive(Clone, Copy, Debug)]
+enum StartFault {
+    Unavailable,
+    Stall,
+}
+
 #[derive(Default)]
 struct Observed {
     victim: OnceLock<String>,
+    pass_start: OnceLock<String>,
     leases: Mutex<Vec<(String, TaskLease)>>,
     lost_replies: AtomicUsize,
+    stalled_task: OnceLock<String>,
+    heartbeats: AtomicUsize,
     unregistered: Mutex<Vec<String>>,
     lost_unregisters: AtomicUsize,
     first_start: Notify,
     heartbeat_ack: Notify,
+    draining: Notify,
 }
 
 /// Proxy to the production head server, including its background expiry loop.
 #[derive(Clone)]
 struct LossyHead {
     head: HeadClient<Channel>,
+    fault: StartFault,
     drop_unregister: bool,
     seen: Arc<Observed>,
 }
@@ -74,13 +85,24 @@ macro_rules! lossy_head {
                 request: Request<StartTaskRequest>,
             ) -> Result<Response<StartTaskResponse>, Status> {
                 let lossy = self.seen.victim.get() == Some(&request.get_ref().worker_id);
+                let task_id = request.get_ref().task_id.clone();
                 let response = self.head.clone().start_task(request).await?;
-                if lossy && response.get_ref().accepted {
+                if lossy && response.get_ref().accepted
+                    && self.seen.pass_start.get() != Some(&task_id)
+                {
                     if self.seen.lost_replies.fetch_add(1, Ordering::SeqCst) == 0 {
                         self.seen.first_start.notify_one();
                         self.seen.heartbeat_ack.notified().await;
                     }
-                    return Err(Status::unavailable("lost start acknowledgement"));
+                    return match self.fault {
+                        StartFault::Unavailable => {
+                            Err(Status::unavailable("lost start acknowledgement"))
+                        }
+                        StartFault::Stall => {
+                            self.seen.stalled_task.set(task_id).unwrap();
+                            std::future::pending().await
+                        }
+                    };
                 }
                 Ok(response)
             }
@@ -90,14 +112,19 @@ macro_rules! lossy_head {
                 request: Request<HeartbeatRequest>,
             ) -> Result<Response<HeartbeatResponse>, Status> {
                 // Hold the victim's first pressure sample until after leasing.
-                // Release the first start error only after a real heartbeat.
+                // Inject the start fault only after a real heartbeat.
                 let victim = self.seen.victim.get() == Some(&request.get_ref().worker_id);
                 if victim && self.seen.lost_replies.load(Ordering::SeqCst) == 0 {
                     self.seen.first_start.notified().await;
                 }
+                let draining = request.get_ref().running == 1 && request.get_ref().queued == 0;
                 let response = self.head.clone().heartbeat(request).await?;
                 if victim {
+                    self.seen.heartbeats.fetch_add(1, Ordering::SeqCst);
                     self.seen.heartbeat_ack.notify_one();
+                    if draining {
+                        self.seen.draining.notify_one();
+                    }
                 }
                 Ok(response)
             }
@@ -151,6 +178,7 @@ async fn counting_worker(url: &str, slots: u32) -> (Worker, Arc<AtomicUsize>) {
 
 struct Cluster {
     url: String,
+    fault: StartFault,
     client: Client,
     rpc: HeadClient<Channel>,
     seen: Arc<Observed>,
@@ -158,7 +186,7 @@ struct Cluster {
 }
 
 impl Cluster {
-    async fn start(drop_unregister: bool) -> Self {
+    async fn start(fault: StartFault, drop_unregister: bool) -> Self {
         let addr = TcpListener::bind("127.0.0.1:0")
             .await
             .unwrap()
@@ -179,6 +207,7 @@ impl Cluster {
         let seen = Arc::new(Observed::default());
         let service = LossyHead {
             head: rpc.clone(),
+            fault,
             seen: seen.clone(),
             drop_unregister,
         };
@@ -195,6 +224,7 @@ impl Cluster {
         let client = Client::connect(head_url).await.unwrap();
         Self {
             url,
+            fault,
             client,
             rpc,
             seen,
@@ -222,12 +252,28 @@ impl Cluster {
         let id = original.worker_id().to_string();
         self.seen.victim.set(id.clone()).unwrap();
         // Exercise the real heartbeat loop and unregister path on a start error.
-        let error = original.run().await.unwrap_err();
+        let error = timeout(Duration::from_secs(12), original.run())
+            .await
+            .unwrap_or_else(|_| panic!(
+                "worker still running after 12s, accepted starts {}, heartbeats {}, handler calls {}",
+                self.seen.lost_replies.load(Ordering::SeqCst),
+                self.seen.heartbeats.load(Ordering::SeqCst),
+                runs.load(Ordering::SeqCst)
+            ))
+            .unwrap_err();
+        let (message, starts) = match self.fault {
+            StartFault::Unavailable => ("lost start acknowledgement", outputs.len()),
+            StartFault::Stall => {
+                assert!(self.seen.heartbeats.load(Ordering::SeqCst) >= 2);
+                assert!(self.seen.stalled_task.get().is_some());
+                ("StartTask timed out", 1)
+            }
+        };
         assert!(
-            error.to_string().contains("lost start acknowledgement"),
+            matches!(&error, MiniRayError::Transport(s) if s.contains(message)),
             "{error}"
         );
-        assert_eq!(self.seen.lost_replies.load(Ordering::SeqCst), outputs.len());
+        assert_eq!(self.seen.lost_replies.load(Ordering::SeqCst), starts);
         assert_eq!(runs.load(Ordering::SeqCst), 0);
         let leases = self.seen.leases.lock().unwrap();
         assert_eq!(leases.len(), outputs.len());
@@ -266,8 +312,8 @@ impl Cluster {
     }
 }
 
-async fn lose_start_ack(max_retries: u32) {
-    let mut cluster = Cluster::start(false).await;
+async fn lose_start_ack(max_retries: u32, fault: StartFault) {
+    let mut cluster = Cluster::start(fault, false).await;
     let (_, output) = cluster.submit(max_retries).await;
     let original_runs = cluster.run_victim(&[output]).await;
     let seen = &cluster.seen;
@@ -290,26 +336,99 @@ async fn lose_start_ack(max_retries: u32) {
 
 #[tokio::test]
 async fn lost_start_ack_retries_on_another_worker() {
-    timeout(LIMIT, lose_start_ack(1)).await.unwrap();
+    timeout(LIMIT, lose_start_ack(1, StartFault::Unavailable))
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
 async fn lost_start_ack_without_retries_fails_the_task() {
-    timeout(LIMIT, lose_start_ack(0)).await.unwrap();
+    timeout(LIMIT, lose_start_ack(0, StartFault::Unavailable))
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
-async fn lost_start_ack_and_failed_unregister_recover_on_heartbeat_expiry() {
+async fn stalled_start_ack_times_out_and_unregisters() {
+    timeout(LIMIT, lose_start_ack(1, StartFault::Stall))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn stalled_start_ack_without_retries_fails_the_task() {
+    timeout(LIMIT, lose_start_ack(0, StartFault::Stall))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn stalled_start_ack_drains_previously_acknowledged_work() {
+    timeout(LIMIT, async {
+        let mut cluster = Cluster::start(StartFault::Stall, false).await;
+        let (first_id, first) = cluster.submit(0).await;
+        let (second_id, second) = cluster.submit(1).await;
+        cluster.seen.pass_start.set(first_id).unwrap();
+
+        // Keep the acknowledged handler running beyond the second start's deadline.
+        let (release, wait) = std::sync::mpsc::channel();
+        let wait = Mutex::new(wait);
+        let mut registry = TaskRegistry::new();
+        registry
+            .register_nullary("work", move || {
+                wait.lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(8))
+                    .unwrap();
+                17u64
+            })
+            .unwrap();
+        let mut config = WorkerConfig::new(&cluster.url, 2);
+        config.start_task_timeout = Duration::from_secs(1);
+        config.heartbeat_interval = Duration::from_millis(100);
+        let worker = Worker::connect(config, registry).await.unwrap();
+        cluster
+            .seen
+            .victim
+            .set(worker.worker_id().to_string())
+            .unwrap();
+
+        let (result, ()) = tokio::join!(worker.run(), async {
+            // Only the timeout clears the second queued lease while the first
+            // handler is still running. The default five-second wait is too long.
+            timeout(Duration::from_secs(4), cluster.seen.draining.notified())
+                .await
+                .expect("worker did not drain the batch at the configured deadline");
+            assert_eq!(cluster.seen.stalled_task.get(), Some(&second_id));
+            release.send(()).unwrap();
+        });
+        let error = result.unwrap_err();
+        assert!(
+            matches!(&error, MiniRayError::Transport(s) if s.contains("StartTask timed out")),
+            "{error}"
+        );
+        assert_eq!(cluster.client.get(first).await.unwrap(), 17);
+        cluster.run_replacement(Some(second)).await;
+    })
+    .await
+    .expect("worker did not drain the batch");
+}
+
+async fn recover_on_heartbeat_expiry(fault: StartFault) {
     timeout(Duration::from_secs(35), async {
-        let mut cluster = Cluster::start(true).await;
-        let (_, retryable) = cluster.submit(1).await;
+        let mut cluster = Cluster::start(fault, true).await;
+        let (retry_id, retryable) = cluster.submit(1).await;
         let (failed_id, exhausted) = cluster.submit(0).await;
         let original_runs = cluster.run_victim(&[retryable, exhausted]).await;
         let seen = &cluster.seen;
         assert_eq!(seen.lost_unregisters.load(Ordering::SeqCst), 1);
         assert!(seen.unregistered.lock().unwrap().is_empty());
 
-        // Both starts were accepted. Unregister must have left the outputs pending.
+        if let StartFault::Stall = fault {
+            // The first start stalled. The rest of the batch stays unstarted.
+            assert_eq!(seen.stalled_task.get(), Some(&retry_id));
+        }
+        // Unregister must have left both outputs pending.
         for output in [retryable, exhausted] {
             let error = cluster
                 .rpc
@@ -335,4 +454,14 @@ async fn lost_start_ack_and_failed_unregister_recover_on_heartbeat_expiry() {
     })
     .await
     .expect("recovery did not finish");
+}
+
+#[tokio::test]
+async fn lost_start_ack_and_failed_unregister_recover_on_heartbeat_expiry() {
+    recover_on_heartbeat_expiry(StartFault::Unavailable).await;
+}
+
+#[tokio::test]
+async fn stalled_start_ack_and_failed_unregister_recover_on_heartbeat_expiry() {
+    recover_on_heartbeat_expiry(StartFault::Stall).await;
 }

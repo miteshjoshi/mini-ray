@@ -16,6 +16,9 @@ struct Args {
     head: String,
     #[arg(long, default_value_t = 1)]
     slots: u32,
+    /// Maximum wait for a StartTask acknowledgement in milliseconds (default 5000).
+    #[arg(long)]
+    start_task_timeout_ms: Option<std::num::NonZeroU64>,
     /// Host `LlmReplica` actors using this replica script (for example
     /// python/mini_ray_worker/replica_worker.py).
     #[arg(long)]
@@ -109,12 +112,12 @@ async fn main() -> Result<()> {
         }
     }
 
-    let worker = Worker::connect_with_actors(
-        WorkerConfig::new(args.head, args.slots),
-        registry,
-        actor_registry,
-    )
-    .await?
-    .with_replica_board(replica_board);
+    let mut config = WorkerConfig::new(args.head, args.slots);
+    if let Some(ms) = args.start_task_timeout_ms {
+        config.start_task_timeout = std::time::Duration::from_millis(ms.get());
+    }
+    let worker = Worker::connect_with_actors(config, registry, actor_registry)
+        .await?
+        .with_replica_board(replica_board);
     worker.run().await
 }
