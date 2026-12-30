@@ -83,6 +83,7 @@ message TaskLease {
   string method_id = 8;
   repeated string constructor_dependencies = 9;
   uint64 assignment_id = 10;
+  optional uint64 actor_sequence = 11;
 }
 
 message RegisterWorkerRequest {

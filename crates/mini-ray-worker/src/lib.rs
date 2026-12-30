@@ -222,16 +222,19 @@ impl Worker {
             match start {
                 Ok(response) => {
                     if !response.into_inner().accepted {
+                        trace_lease("start_rejected", self.worker_id, &lease);
                         // Another worker claimed this queued lease.
                         task_count -= 1;
                         continue;
                     }
                 }
                 Err(status) => {
+                    trace_lease("start_error", self.worker_id, &lease);
                     first_error.get_or_insert(status_error(status));
                     continue;
                 }
             }
+            trace_lease("start_acknowledged", self.worker_id, &lease);
             if lease.actor_id.is_empty() {
                 let running_tasks = self.running_tasks.clone();
                 normal_tasks.push(tokio::spawn(execute_remote_stateless_lease(
@@ -308,26 +311,8 @@ impl Worker {
     }
 
     async fn execute_remote_actor_lease(&mut self, lease: TaskLease) -> Result<()> {
-        let execution = match self.fetch_actor_args_and_execute(&lease).await {
-            Ok(execution) => execution,
-            Err(error) => {
-                self.report_failure(&lease, error.to_string()).await?;
-                return Ok(());
-            }
-        };
-
-        self.client
-            .complete_task(CompleteTaskRequest {
-                assignment_id: lease.assignment_id,
-                worker_id: self.worker_id.to_string(),
-                task_id: execution.task_id,
-                output_id: execution.output_id,
-                data: execution.data,
-            })
-            .await
-            .map_err(status_error)?;
-
-        Ok(())
+        let result = self.fetch_actor_args_and_execute(&lease).await;
+        report_execution(self.worker_id, &mut self.client, &lease, result).await
     }
 
     async fn fetch_actor_args_and_execute(&mut self, lease: &TaskLease) -> Result<TaskExecution> {
@@ -342,19 +327,16 @@ impl Worker {
             args,
         )
     }
+}
 
-    async fn report_failure(&mut self, lease: &TaskLease, error: String) -> Result<()> {
-        self.client
-            .fail_task(FailTaskRequest {
-                assignment_id: lease.assignment_id,
-                worker_id: self.worker_id.to_string(),
-                task_id: lease.task_id.clone(),
-                error,
-            })
-            .await
-            .map_err(status_error)?;
-        Ok(())
-    }
+fn trace_lease(event: &'static str, worker_id: WorkerId, lease: &TaskLease) {
+    tracing::info!(
+        target: "mini_ray::lifecycle", source = "worker", event,
+        worker_id = %worker_id, task_id = %lease.task_id,
+        assignment_id = lease.assignment_id, attempt = lease.attempt,
+        actor_id = (!lease.actor_id.is_empty()).then_some(lease.actor_id.as_str()),
+        actor_sequence = lease.actor_sequence,
+    );
 }
 
 async fn execute_remote_stateless_lease(
@@ -365,26 +347,8 @@ async fn execute_remote_stateless_lease(
     running_tasks: Arc<AtomicU32>,
 ) -> Result<()> {
     let _running = RunningTaskGuard::new(running_tasks);
-    let execution = match fetch_stateless_args_and_execute(registry, &mut client, &lease).await {
-        Ok(execution) => execution,
-        Err(error) => {
-            report_failure(&mut client, worker_id, &lease, error.to_string()).await?;
-            return Ok(());
-        }
-    };
-
-    client
-        .complete_task(CompleteTaskRequest {
-            assignment_id: lease.assignment_id,
-            worker_id: worker_id.to_string(),
-            task_id: execution.task_id,
-            output_id: execution.output_id,
-            data: execution.data,
-        })
-        .await
-        .map_err(status_error)?;
-
-    Ok(())
+    let result = fetch_stateless_args_and_execute(registry, &mut client, &lease).await;
+    report_execution(worker_id, &mut client, &lease, result).await
 }
 
 async fn run_heartbeat_loop(
@@ -468,22 +432,47 @@ async fn fetch_stateless_args_and_execute(
         .map_err(|error| MiniRayError::Transport(error.to_string()))?
 }
 
-async fn report_failure(
-    client: &mut HeadClient<Channel>,
+// Both actor and stateless handlers report the grant they actually ran.
+async fn report_execution(
     worker_id: WorkerId,
+    client: &mut HeadClient<Channel>,
     lease: &TaskLease,
-    error: String,
+    result: Result<TaskExecution>,
 ) -> Result<()> {
-    client
-        .fail_task(FailTaskRequest {
-            assignment_id: lease.assignment_id,
-            worker_id: worker_id.to_string(),
-            task_id: lease.task_id.clone(),
-            error,
-        })
-        .await
-        .map_err(status_error)?;
-    Ok(())
+    let response = match result {
+        Ok(execution) => {
+            trace_lease("report_completion", worker_id, lease);
+            client
+                .complete_task(CompleteTaskRequest {
+                    assignment_id: lease.assignment_id,
+                    worker_id: worker_id.to_string(),
+                    task_id: execution.task_id,
+                    output_id: execution.output_id,
+                    data: execution.data,
+                })
+                .await
+                .map(|_| ())
+        }
+        Err(error) => {
+            trace_lease("report_failure", worker_id, lease);
+            client
+                .fail_task(FailTaskRequest {
+                    assignment_id: lease.assignment_id,
+                    worker_id: worker_id.to_string(),
+                    task_id: lease.task_id.clone(),
+                    error: error.to_string(),
+                })
+                .await
+                .map(|_| ())
+        }
+    };
+    let event = match &response {
+        Ok(_) => "report_accepted",
+        Err(status) if status.code() == tonic::Code::FailedPrecondition => "report_rejected",
+        Err(_) => "report_error",
+    };
+    trace_lease(event, worker_id, lease);
+    response.map_err(status_error)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -752,6 +741,7 @@ mod tests {
             output_id: output_id.to_string(),
             attempt: 0,
             assignment_id: 1,
+            actor_sequence: None,
             actor_id: String::new(),
             actor_type: String::new(),
             method_id: String::new(),

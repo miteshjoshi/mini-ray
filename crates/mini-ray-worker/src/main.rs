@@ -46,6 +46,11 @@ struct Args {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
+    tracing_subscriber::fmt()
+        .json()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .with_writer(std::io::stderr)
+        .init();
     let mut registry = TaskRegistry::new();
     registry.register_unary("add_one", |value: u64| value + 1)?;
     registry.register_binary("add", |left: u64, right: u64| left + right)?;
