@@ -27,6 +27,8 @@ pub struct WorkerConfig {
     pub poll_capacity: u32,
     pub poll_interval: Duration,
     pub heartbeat_interval: Duration,
+    /// Maximum wait for one PollTask reply. The head may already have leased tasks.
+    pub poll_task_timeout: Duration,
     /// Maximum wait for one StartTask acknowledgement. Does not limit handler runtime.
     pub start_task_timeout: Duration,
     pub pressure_path: PathBuf,
@@ -41,6 +43,7 @@ impl WorkerConfig {
             poll_capacity: slots,
             poll_interval: Duration::from_millis(100),
             heartbeat_interval: Duration::from_secs(1),
+            poll_task_timeout: Duration::from_secs(5),
             start_task_timeout: Duration::from_secs(5),
             pressure_path: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         }
@@ -192,15 +195,24 @@ impl Worker {
     }
 
     async fn poll_leases(&mut self) -> Result<Vec<TaskLease>> {
-        let response = self
-            .client
-            .poll_task(PollTaskRequest {
-                worker_id: self.worker_id.to_string(),
-                capacity: self.config.poll_capacity,
-            })
-            .await
-            .map_err(status_error)?
-            .into_inner();
+        let request = PollTaskRequest {
+            worker_id: self.worker_id.to_string(),
+            capacity: self.config.poll_capacity,
+        };
+        let deadline = self.config.poll_task_timeout;
+        let Ok(reply) = tokio::time::timeout(deadline, self.client.poll_task(request)).await else {
+            // The head may have leased tasks this worker never saw. Polling again
+            // would not return them, so run() must release the worker instead.
+            tracing::info!(
+                target: "mini_ray::lifecycle", source = "worker", event = "poll_timeout",
+                worker_id = %self.worker_id,
+            );
+            return Err(MiniRayError::Transport(format!(
+                "PollTask timed out after {deadline:?} for worker {}",
+                self.worker_id
+            )));
+        };
+        let response = reply.map_err(status_error)?.into_inner();
 
         self.queued_tasks
             .store(saturating_u32(response.tasks.len()), Ordering::SeqCst);
