@@ -1,0 +1,34 @@
+running 31 tests
+test tests::dependency_resolution_moves_task_to_ready ... ok
+test tests::cleanup_terminal_tasks_retains_newest_terminal_records ... ok
+test tests::different_actors_can_lease_independently ... ok
+test tests::cleanup_terminal_tasks_waits_for_active_dependents_before_removing_output ... ok
+test tests::actor_ordering_does_not_block_normal_tasks ... ok
+test tests::complete_makes_output_available_for_dependent_task ... ok
+test tests::duplicate_task_submission_is_rejected ... ok
+test tests::actor_tasks_lease_in_sequence_order ... ok
+test tests::expire_workers_returns_empty_report_when_workers_are_healthy ... ok
+test tests::fail_tasks_removes_ready_and_leased_tasks_from_scheduling ... ok
+test tests::failed_task_retries_once_then_fails ... ok
+test tests::heartbeat_expiry_reports_task_when_retries_are_exhausted ... ok
+test tests::heartbeat_records_worker_load_counts ... ok
+test tests::heartbeat_expiry_retries_task_once ... ok
+test tests::idle_worker_steals_queued_not_running_task ... ok
+test tests::later_actor_task_leases_after_lower_sequence_completes ... ok
+test tests::later_actor_task_waits_behind_pending_lower_sequence ... ok
+test tests::later_actor_task_leases_after_lower_sequence_fails_terminally ... ok
+test tests::legacy_heartbeat_preserves_last_resource_usage ... ok
+test tests::leasing_marks_task_as_leased_to_worker ... ok
+test tests::multiple_workers_get_independent_tasks ... ok
+test tests::output_failure_reports_final_producer_error ... ok
+test tests::pinned_task_is_not_stolen_by_non_target_worker ... ok
+test tests::pinned_task_only_leases_to_target_worker ... ok
+test tests::removing_worker_releases_affinity_for_queued_tasks ... ok
+test tests::removing_worker_retries_tasks_and_releases_affinity ... ok
+test tests::unknown_worker_cannot_lease_tasks ... ok
+test tests::worker_under_disk_pressure_does_not_steal_leases ... ok
+test tests::returning_to_the_same_worker_does_not_revive_an_old_assignment ... ok
+test tests::worker_under_memory_pressure_does_not_receive_new_leases ... ok
+test tests::wrong_worker_cannot_mark_task_running ... ok
+
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

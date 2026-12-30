@@ -1,0 +1,26 @@
+{
+  "command": [
+    "/opt/homebrew/Cellar/openjdk/25.0.1/libexec/openjdk.jdk/Contents/Home/bin/java",
+    "-Xmx512m",
+    "-cp",
+    "<home>/.cache/specular-lite/tla2tools-1.8.0.jar:<home>/.cache/specular-lite/CommunityModules-202505152026.jar",
+    "tlc2.TLC",
+    "-workers",
+    "1",
+    "-dumptrace",
+    "json",
+    "<run>/baseline/contention/check.log.trace.json",
+    "-config",
+    "contention.cfg",
+    "-fp",
+    "0",
+    "-coverage",
+    "1",
+    "MC.tla"
+  ],
+  "cwd": "<run>/baseline/contention",
+  "started_at": "2026-12-30T07:00:29.486170+00:00",
+  "pid": 40941,
+  "exit_code": 0,
+  "finished_at": "2026-12-30T07:02:34.792659+00:00"
+}

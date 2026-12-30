@@ -3,7 +3,9 @@
 Prepared 2026-12-24 against commit `1e92c0937cd88dc03dba63da95a0546ce49a72de`.
 The [interactive analysis and replay report](specular-review/2026-12-24/analysis-report.md)
 and [modeling brief](specular-review/2026-12-24/modeling-brief.md) are complete.
-Formal specification, trace validation and model checking remain open.
+The [scheduler verification report](../.specular-lite/scheduler-4c682e7/report.md)
+covers the bounded TLA+ checks and Rust trace replay at `4c682e7`.
+The wider object lifecycle and replica review remain outside this model.
 
 ## Objective
 

@@ -1,0 +1,8 @@
+{"calls":0,"delayed":false,"jobs":1,"restarts":0,"retries":0,"tag":"config","ts":"1798611982983138000","workers":2}
+{"event":{"msg":{},"name":"Init","nid":"head","state":{"held":[[],[]],"live":[1,2],"pin":0,"ready":[],"serial":0,"submitted":0,"tasks":[]}},"tag":"trace","ts":"1798611982983338000"}
+{"event":{"msg":{"t":1},"name":"Submit","nid":"head","state":{"held":[[],[]],"live":[1,2],"pin":0,"ready":[1],"serial":0,"submitted":1,"tasks":[{"attempt":0,"budget":0,"grant":0,"owner":0,"phase":"ready","seq":0}]}},"tag":"trace","ts":"1798611982983658000"}
+{"event":{"msg":{"a":1,"attempt":0,"seq":0,"t":1,"w":1},"name":"Poll","nid":"head","state":{"held":[[1],[]],"live":[1,2],"pin":0,"ready":[],"serial":1,"submitted":1,"tasks":[{"attempt":0,"budget":0,"grant":1,"owner":1,"phase":"leased","seq":0}]}},"tag":"trace","ts":"1798611982990546000"}
+{"event":{"msg":{"a":1,"accepted":true,"t":1,"w":1},"name":"Start","nid":"head","state":{"held":[[1],[]],"live":[1,2],"pin":0,"ready":[],"serial":1,"submitted":1,"tasks":[{"attempt":0,"budget":0,"grant":1,"owner":1,"phase":"running","seq":0}]}},"tag":"trace","ts":"1798611982991484000"}
+{"event":{"msg":{"cause":"unregister","w":1},"name":"Lose","nid":"head","state":{"held":[[],[]],"live":[2],"pin":0,"ready":[],"serial":1,"submitted":1,"tasks":[{"attempt":0,"budget":0,"grant":1,"owner":0,"phase":"failed","seq":0}]}},"tag":"trace","ts":"1798611982992287000"}
+{"event":{"msg":{"t":0,"w":2},"name":"Poll","nid":"head","state":{"held":[[],[]],"live":[2],"pin":0,"ready":[],"serial":1,"submitted":1,"tasks":[{"attempt":0,"budget":0,"grant":1,"owner":0,"phase":"failed","seq":0}]}},"tag":"trace","ts":"1798611982993483000"}
+{"events":6,"tag":"end","ts":"1798611982994062000"}

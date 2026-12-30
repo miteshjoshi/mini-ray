@@ -1,0 +1,35 @@
+TLC2 Version 2026.12.27.014309 (rev: 52a6ba2)
+Running breadth-first search Model-Checking with fp 0 and seed -7579216191469184153 with 1 worker on 8 cores with 512MB heap and 64MB offheap memory [pid: 17080] (Mac OS X 26.0.1 aarch64, Homebrew 25.0.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Starting... (2026-12-30 11:30:18)
+Computing initial states...
+Error: In evaluation, the identifier broken is either undefined or not an operator.
+line 25, col 48 to line 25, col 53 of module Scheduler
+Error: The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 6, column 11 to line 7, column 53 in MC
+1. Line 6, column 11 to line 6, column 14 in MC
+2. Line 21, column 5 to line 25, column 70 in Scheduler
+3. Line 21, column 8 to line 21, column 34 in Scheduler
+4. Line 22, column 8 to line 22, column 48 in Scheduler
+5. Line 22, column 8 to line 22, column 19 in Scheduler
+6. Line 22, column 24 to line 22, column 48 in Scheduler
+7. Line 23, column 8 to line 23, column 57 in Scheduler
+8. Line 23, column 8 to line 23, column 30 in Scheduler
+9. Line 23, column 35 to line 23, column 57 in Scheduler
+10. Line 24, column 8 to line 24, column 46 in Scheduler
+11. Line 24, column 8 to line 24, column 17 in Scheduler
+12. Line 24, column 22 to line 24, column 46 in Scheduler
+13. Line 25, column 8 to line 25, column 70 in Scheduler
+14. Line 25, column 8 to line 25, column 53 in Scheduler
+15. Line 25, column 8 to line 25, column 42 in Scheduler
+16. Line 25, column 8 to line 25, column 26 in Scheduler
+17. Line 25, column 8 to line 25, column 15 in Scheduler
+18. Line 25, column 20 to line 25, column 26 in Scheduler
+19. Line 25, column 31 to line 25, column 42 in Scheduler
+20. Line 25, column 47 to line 25, column 53 in Scheduler
+21. Line 25, column 48 to line 25, column 53 in Scheduler
+
+
+0 states generated, 0 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 0.
+Finished in 00s at (2026-12-30 11:30:18)

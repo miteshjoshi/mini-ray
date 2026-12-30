@@ -1,0 +1,117 @@
+Rust scheduler replay, 2026-12-30
+TLC 52a6ba2, one worker, 512 MiB heap
+
+bad-exhaustion
+Rejected at event 13
+Checking temporal properties for the complete state space with 13 total distinct states at (2026-12-30 12:32:30)
+Error: Temporal property TraceMatched was violated.
+Finished checking temporal properties in 00s at 2026-12-30 12:32:30
+15 states generated, 13 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 13.
+
+bad-final
+Rejected at event 12
+Checking temporal properties for the complete state space with 12 total distinct states at (2026-12-30 12:32:28)
+Error: Temporal property TraceMatched was violated.
+Finished checking temporal properties in 00s at 2026-12-30 12:32:28
+14 states generated, 12 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 12.
+
+bad-output
+Rejected at event 7
+Checking temporal properties for the complete state space with 7 total distinct states at (2026-12-30 12:32:29)
+Error: Temporal property TraceMatched was violated.
+Finished checking temporal properties in 00s at 2026-12-30 12:32:29
+9 states generated, 7 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 7.
+
+bad-restart
+Rejected at event 6
+Checking temporal properties for the complete state space with 6 total distinct states at (2026-12-30 12:32:28)
+Error: Temporal property TraceMatched was violated.
+Finished checking temporal properties in 00s at 2026-12-30 12:32:28
+6 states generated, 6 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 6.
+
+bad-start
+Rejected at event 9
+Checking temporal properties for the complete state space with 9 total distinct states at (2026-12-30 12:32:27)
+Error: Temporal property TraceMatched was violated.
+Finished checking temporal properties in 00s at 2026-12-30 12:32:27
+10 states generated, 9 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 9.
+
+exhaustion
+11 events
+Checking temporal properties for the complete state space with 12 total distinct states at (2026-12-30 12:32:25)
+Finished checking temporal properties in 00s at 2026-12-30 12:32:25
+Model checking completed. No error has been found.
+12 states generated, 12 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 12.
+
+expiry
+8 events
+Checking temporal properties for the complete state space with 9 total distinct states at (2026-12-30 12:32:25)
+Finished checking temporal properties in 00s at 2026-12-30 12:32:25
+Model checking completed. No error has been found.
+11 states generated, 9 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 9.
+
+lost_ack_retry
+8 events
+Checking temporal properties for the complete state space with 9 total distinct states at (2026-12-30 12:32:26)
+Finished checking temporal properties in 00s at 2026-12-30 12:32:26
+Model checking completed. No error has been found.
+10 states generated, 9 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 9.
+
+lost_ack_zero
+6 events
+Checking temporal properties for the complete state space with 7 total distinct states at (2026-12-30 12:32:27)
+Finished checking temporal properties in 00s at 2026-12-30 12:32:27
+Model checking completed. No error has been found.
+8 states generated, 7 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 7.
+
+ordering
+16 events
+Checking temporal properties for the complete state space with 17 total distinct states at (2026-12-30 12:32:24)
+Finished checking temporal properties in 00s at 2026-12-30 12:32:24
+Model checking completed. No error has been found.
+18 states generated, 17 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 17.
+
+report_boundaries
+14 events
+Checking temporal properties for the complete state space with 15 total distinct states at (2026-12-30 12:32:23)
+Finished checking temporal properties in 00s at 2026-12-30 12:32:23
+Model checking completed. No error has been found.
+17 states generated, 15 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 15.
+
+retry
+15 events
+Checking temporal properties for the complete state space with 16 total distinct states at (2026-12-30 12:32:23)
+Finished checking temporal properties in 00s at 2026-12-30 12:32:23
+Model checking completed. No error has been found.
+17 states generated, 16 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 16.
+
+steal
+12 events
+Checking temporal properties for the complete state space with 13 total distinct states at (2026-12-30 12:32:24)
+Finished checking temporal properties in 00s at 2026-12-30 12:32:24
+Model checking completed. No error has been found.
+15 states generated, 13 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 13.
+
+Replayed report_boundaries against cross-task-output model
+TraceMatched violated at event 7
+
+Replayed report_boundaries against exhausted-success model
+TraceMatched violated at event 13
+
+Post-replay MC.cfg
+Model checking completed. No error has been found.
+331660 states generated, 79568 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 23.

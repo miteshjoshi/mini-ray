@@ -1,0 +1,14 @@
+Comparing State 3 -> State 4
+Actions: MCNext -> MCNext
+
+Changed variables (1):
+
+  phase:
+    Before: [
+  "leased",
+  "new"
+]
+    After:  [
+  "running",
+  "new"
+]

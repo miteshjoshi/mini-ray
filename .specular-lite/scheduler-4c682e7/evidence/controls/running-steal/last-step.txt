@@ -1,0 +1,71 @@
+Comparing State 6 -> State 7
+Actions: MCNext -> MCNext
+
+Changed variables (6):
+
+  audit:
+    Before: {
+  "steal": true,
+  "terminal": true,
+  "retry": true,
+  "restart": true,
+  "fresh": true
+}
+    After:  {
+  "steal": false,
+  "terminal": true,
+  "retry": true,
+  "restart": true,
+  "fresh": true
+}
+
+  grant:
+    Before: [
+  1,
+  2
+]
+    After:  [
+  3,
+  2
+]
+
+  held:
+    Before: [
+  [
+    1,
+    2
+  ],
+  []
+]
+    After:  [
+  [
+    2
+  ],
+  [
+    1
+  ]
+]
+
+  owner:
+    Before: [
+  1,
+  1
+]
+    After:  [
+  2,
+  1
+]
+
+  phase:
+    Before: [
+  "running",
+  "leased"
+]
+    After:  [
+  "leased",
+  "leased"
+]
+
+  serial:
+    Before: 2
+    After:  3

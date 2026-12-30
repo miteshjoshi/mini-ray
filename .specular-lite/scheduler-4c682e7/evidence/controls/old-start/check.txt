@@ -1,0 +1,126 @@
+TLC2 Version 2026.12.27.014309 (rev: 52a6ba2)
+Running breadth-first search Model-Checking with fp 0 and seed -873073404399683842 with 1 worker on 8 cores with 512MB heap and 64MB offheap memory [pid: 40834] (Mac OS X 26.0.1 aarch64, Homebrew 25.0.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Starting... (2026-12-30 12:29:51)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-30 12:29:51.
+Error: Invariant Fencing is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = <<"new">>
+/\ ready = <<>>
+/\ submitted = 0
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 0
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..1
+/\ held = <<<<>>>>
+/\ grant = <<0>>
+/\ attempt = <<0>>
+/\ owner = <<0>>
+
+State 2: <MCNext line 40, col 8 to line 41, col 18 of module MC>
+/\ phase = <<"ready">>
+/\ ready = <<1>>
+/\ submitted = 1
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 0
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..1
+/\ held = <<<<>>>>
+/\ grant = <<0>>
+/\ attempt = <<0>>
+/\ owner = <<0>>
+
+State 3: <MCNext line 40, col 8 to line 41, col 18 of module MC>
+/\ phase = <<"leased">>
+/\ ready = <<>>
+/\ submitted = 1
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 1
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..1
+/\ held = <<<<1>>>>
+/\ grant = <<1>>
+/\ attempt = <<0>>
+/\ owner = <<1>>
+
+State 4: <MCNext line 40, col 8 to line 41, col 18 of module MC>
+/\ phase = <<"running">>
+/\ ready = <<>>
+/\ submitted = 1
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 1
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..1
+/\ held = <<<<1>>>>
+/\ grant = <<1>>
+/\ attempt = <<0>>
+/\ owner = <<1>>
+
+State 5: <MCNext line 42, col 20 to line 42, col 46 of module MC>
+/\ phase = <<"ready">>
+/\ ready = <<1>>
+/\ submitted = 1
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 1
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..1
+/\ held = <<<<>>>>
+/\ grant = <<1>>
+/\ attempt = <<1>>
+/\ owner = <<0>>
+
+State 6: <MCNext line 40, col 8 to line 41, col 18 of module MC>
+/\ phase = <<"leased">>
+/\ ready = <<>>
+/\ submitted = 1
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 2
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..1
+/\ held = <<<<1>>>>
+/\ grant = <<2>>
+/\ attempt = <<1>>
+/\ owner = <<1>>
+
+"CounterExample written: <run>/controls/old-start/check.log.trace.json"
+17 states generated, 11 distinct states found, 1 states left on queue.
+The depth of the complete state graph search is 6.
+Finished in 00s at (2026-12-30 12:29:51)
+Trace exploration spec path: ./MC_TTrace_1798613991.tla
