@@ -75,7 +75,13 @@ instead of the acknowledgement. [Worker::execute_leases][worker] skipped
 the handler. The worker unregistered and returned the error. With one retry,
 the replacement ran attempt 1 once and returned 41. With zero retries,
 the client-facing object lookup failed and the next poll was empty.
-[Reproduce both cases](../.specular-lite/scheduler-4c682e7/harness/INSTRUMENTATION.md).
+
+Both cases also run in `cargo test --workspace` as
+[`lost_start_ack_retries_on_another_worker` and `lost_start_ack_without_retries_fails_the_task`](../crates/mini-ray-worker/tests/lost_start_ack.rs).
+These in-process gRPC tests failed in a scratch copy where the worker ran the
+handler despite the error. The other workspace tests passed with that defect.
+[Trace replay](../.specular-lite/scheduler-4c682e7/harness/INSTRUMENTATION.md)
+is a manual check. Rerun it when scheduler transitions change.
 
 ## Where evidence is still missing
 

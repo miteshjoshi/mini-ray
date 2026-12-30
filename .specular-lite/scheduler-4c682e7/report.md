@@ -88,6 +88,7 @@ property was removed to obtain a passing baseline.
 ## Reproduction
 
 Use Python 3.10+, Specular Lite and Java 21+ from the repository root.
+See the [install steps](harness/INSTRUMENTATION.md#install-the-checker).
 This run used Java 25.0.1 and the Specular Lite 1.8.0 tools JAR
 (TLC revision 52a6ba2), one worker, 512 MiB heap, fingerprint polynomial
 index 0 and coverage enabled. The [receipt](evidence/command.json)

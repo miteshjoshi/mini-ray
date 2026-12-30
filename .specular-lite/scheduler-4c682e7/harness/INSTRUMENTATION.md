@@ -1,8 +1,41 @@
 # Reproducing Rust trace validation
 
-From the repository root, select a Java 21+ executable with
-`SPECULAR_LITE_JAVA` when necessary. Use the project-local Specular Lite
-skill and Python 3.10+. Run the following in a shell with GNU timeout
+## Install the checker
+
+Specular Lite ships in the `specular-cli` package from
+[Specular](https://github.com/specular-org/Specular/blob/main/docs/Usage.md).
+These checks used version 1.7.1. The repository ignores `.agents/skills/`, so
+create the link once per clone. From the repository root, run
+
+```sh
+python3 -m venv ~/.local/share/specular-cli
+~/.local/share/specular-cli/bin/pip install specular-cli==1.7.1
+skill=$(~/.local/share/specular-cli/bin/python -c 'import pathlib, specular_cli; print(pathlib.Path(specular_cli.__file__).parent / "_runtime/skills/specular-lite")')
+mkdir -p .agents/skills
+ln -s "$skill" .agents/skills/specular-lite
+```
+
+To check one model configuration without Specular Lite, use Java and
+[`tla2tools.jar`](https://github.com/tlaplus/tlaplus/releases/tag/v1.8.0)
+from the model directory.
+
+```sh
+java -cp /path/to/tla2tools.jar tlc2.TLC -workers 1 -fp 0 -config steal.cfg MC.tla
+```
+
+## Which code this checks
+
+The saved traces came from `4c682e7`. `run.sh` instead copies the crates in
+the **current checkout**, so fresh traces describe that revision. Nothing runs
+the replay automatically. Rerun it after changing scheduler or head transitions.
+To reproduce the original capture, use a separate worktree of this branch and
+restore `crates/`, `Cargo.toml` and `Cargo.lock` from `4c682e7` there. The
+lost-acknowledgement cases also run in `cargo test --workspace`.
+
+## Replay the traces
+
+Select a Java 21+ executable with
+`SPECULAR_LITE_JAVA` when necessary. Use Python 3.10+. Run the following in a shell with GNU timeout
 (`gtimeout` also works), protoc, Rust, the Cargo dependencies cached
 and loopback access. The first command may populate the Specular cache.
 
