@@ -108,6 +108,11 @@ background loop left the client waiting until its 20-second timeout.
 Forwarding unregister and dropping only its reply failed the zero-retry
 task immediately with `worker unregistered`.
 
+A third change removed `heartbeat_handle.abort()` from [`Worker::run`][worker-run],
+so the stopped worker kept sending heartbeats and never expired. Only this
+test failed, at its 20-second wait. The other 166 workspace tests passed
+with that defect.
+
 This in-process gRPC test keeps the head alive and injects explicit RPC
 errors. A network partition that leaves a call hanging is outside its scope.
 
@@ -159,6 +164,7 @@ Copy this block into the relevant maintained feature document.
 [death]: https://github.com/miteshjoshi/mini-ray/blob/ead65e851fec27c721db411341e8513b4255287f/crates/mini-ray-worker/src/process_recovery.rs#L403
 [fix]: https://github.com/miteshjoshi/mini-ray/commit/7dfde3fdc97b2d067a338b6980a9f1d49411eb05
 [worker]: https://github.com/miteshjoshi/mini-ray/blob/4c682e7d94490e27db95dfcaf32c2e28b450c7d9/crates/mini-ray-worker/src/lib.rs#L207
+[worker-run]: https://github.com/miteshjoshi/mini-ray/blob/4c682e7d94490e27db95dfcaf32c2e28b450c7d9/crates/mini-ray-worker/src/lib.rs#L307
 [tracing]: https://github.com/miteshjoshi/mini-ray/commit/4e1e72718672af5a7b04ccd40bc8c7c771f827c2
 [overlap]: https://github.com/miteshjoshi/mini-ray/blob/4e1e72718672af5a7b04ccd40bc8c7c771f827c2/crates/mini-ray-worker/tests/lifecycle.rs#L148
 [stolen]: https://github.com/miteshjoshi/mini-ray/blob/4e1e72718672af5a7b04ccd40bc8c7c771f827c2/crates/mini-ray-worker/tests/lifecycle.rs#L279
