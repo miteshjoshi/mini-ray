@@ -89,7 +89,7 @@ is a manual check. Rerun it when scheduler transitions change.
 
 On 2026-12-30, [`lost_start_ack_and_failed_unregister_recover_on_heartbeat_expiry`](../crates/mini-ray-worker/tests/lost_start_ack.rs)
 passed locally in about 11 seconds, including three concurrent runs.
-Run all three loopback cases with
+Run the loopback cases with
 `cargo test --locked -p mini-ray-worker --test lost_start_ack`.
 
 The production head accepted two starts and a real worker heartbeat.
@@ -113,8 +113,29 @@ so the stopped worker kept sending heartbeats and never expired. Only this
 test failed, at its 20-second wait. The other 166 workspace tests passed
 with that defect.
 
-This in-process gRPC test keeps the head alive and injects explicit RPC
-errors. A network partition that leaves a call hanging is outside its scope.
+### Stalled start acknowledgements
+
+On 2026-12-30, the [loopback proxy](../crates/mini-ray-worker/tests/lost_start_ack.rs)
+forwarded a start to the production head and held the accepted reply open.
+With the worker from `06370bc`, both unregister scenarios reached the
+12-second test limit with one accepted start, 12 heartbeats and zero
+handler calls. The worker kept renewing the lease while waiting for the reply.
+
+All 171 workspace tests passed locally after adding the [start deadline](architecture.md#task-lifecycle).
+The four new cases also passed in three concurrent runs. Reproduce them
+with `cargo test --locked -p mini-ray-worker --test lost_start_ack stalled_start_ack`.
+
+- With successful unregister, a replacement ran the task once at attempt 1
+  with a new assignment. With zero retries, the task failed and no handler ran.
+- When the proxy rejected unregister, the worker skipped the rest of the batch. The queued
+  zero-retry task failed from background heartbeat expiry before another
+  worker polled. The replacement then completed the stalled task once.
+- With a one-second deadline, a heartbeat showed one running handler and
+  zero queued leases after the second start timed out. The first handler
+  completed on the original worker and the second ran on the replacement.
+
+These tests stall a single RPC while the head and heartbeat channel remain
+available. They do not bound handler execution, reporting, or worker shutdown.
 
 ## Recording an unexpected result
 

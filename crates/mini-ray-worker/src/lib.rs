@@ -27,6 +27,8 @@ pub struct WorkerConfig {
     pub poll_capacity: u32,
     pub poll_interval: Duration,
     pub heartbeat_interval: Duration,
+    /// Maximum wait for one StartTask acknowledgement. Does not limit handler runtime.
+    pub start_task_timeout: Duration,
     pub pressure_path: PathBuf,
 }
 
@@ -39,6 +41,7 @@ impl WorkerConfig {
             poll_capacity: slots,
             poll_interval: Duration::from_millis(100),
             heartbeat_interval: Duration::from_secs(1),
+            start_task_timeout: Duration::from_secs(5),
             pressure_path: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         }
     }
@@ -210,14 +213,27 @@ impl Worker {
         let mut normal_tasks = Vec::new();
         let mut first_error = None;
         for lease in leases {
-            let start = self
-                .client
-                .start_task(StartTaskRequest {
-                    worker_id: self.worker_id.to_string(),
-                    task_id: lease.task_id.clone(),
-                    assignment_id: lease.assignment_id,
-                })
-                .await;
+            let request = StartTaskRequest {
+                worker_id: self.worker_id.to_string(),
+                task_id: lease.task_id.clone(),
+                assignment_id: lease.assignment_id,
+            };
+            let deadline = self.config.start_task_timeout;
+            let Ok(start) = tokio::time::timeout(deadline, self.client.start_task(request)).await
+            else {
+                // The head may have accepted the start. Skip dispatch and stop
+                // starting this batch so each queued lease can't add another wait.
+                // Drain acknowledged work below before run() releases the worker.
+                trace_lease("start_timeout", self.worker_id, &lease);
+                self.queued_tasks.store(0, Ordering::SeqCst);
+                first_error.get_or_insert_with(|| {
+                    MiniRayError::Transport(format!(
+                        "StartTask timed out after {deadline:?} for task {} (assignment {})",
+                        lease.task_id, lease.assignment_id
+                    ))
+                });
+                break;
+            };
             self.queued_tasks.fetch_sub(1, Ordering::SeqCst);
             match start {
                 Ok(response) => {
