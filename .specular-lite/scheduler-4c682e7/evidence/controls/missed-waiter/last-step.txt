@@ -1,0 +1,65 @@
+Comparing State 6 -> State 7
+Actions: MCNext -> MCNext
+
+Changed variables (7):
+
+  attempt:
+    Before: [
+  1,
+  0
+]
+    After:  [
+  2,
+  0
+]
+
+  broken:
+    Before: false
+    After:  true
+
+  held:
+    Before: [
+  [],
+  [
+    1
+  ],
+  []
+]
+    After:  [
+  [],
+  [],
+  []
+]
+
+  live:
+    Before: [
+  2,
+  3
+]
+    After:  [
+  3
+]
+
+  owner:
+    Before: [
+  2,
+  0
+]
+    After:  [
+  0,
+  0
+]
+
+  phase:
+    Before: [
+  "leased",
+  "ready"
+]
+    After:  [
+  "failed",
+  "ready"
+]
+
+  pin:
+    Before: 2
+    After:  0

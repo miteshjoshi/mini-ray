@@ -1,0 +1,26 @@
+{
+  "command": [
+    "/opt/homebrew/Cellar/openjdk/25.0.1/libexec/openjdk.jdk/Contents/Home/bin/java",
+    "-Xmx512m",
+    "-cp",
+    "<home>/.cache/specular-lite/tla2tools-1.8.0.jar:<home>/.cache/specular-lite/CommunityModules-202505152026.jar",
+    "tlc2.TLC",
+    "-workers",
+    "1",
+    "-dumptrace",
+    "json",
+    "<repo>/.specular-lite/scheduler-4c682e7/output/contention.log.trace.json",
+    "-config",
+    "contention.cfg",
+    "-fp",
+    "0",
+    "-coverage",
+    "1",
+    "MC.tla"
+  ],
+  "cwd": "<repo>/.specular-lite/scheduler-4c682e7",
+  "started_at": "2026-12-30T06:01:04.214048+00:00",
+  "pid": 17177,
+  "exit_code": 0,
+  "finished_at": "2026-12-30T06:02:42.442563+00:00"
+}

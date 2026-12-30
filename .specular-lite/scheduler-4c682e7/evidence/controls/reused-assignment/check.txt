@@ -1,0 +1,126 @@
+TLC2 Version 2026.12.27.014309 (rev: 52a6ba2)
+Running breadth-first search Model-Checking with fp 0 and seed 1218948248885657495 with 1 worker on 8 cores with 512MB heap and 64MB offheap memory [pid: 17511] (Mac OS X 26.0.1 aarch64, Homebrew 25.0.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Starting... (2026-12-30 11:33:29)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-30 11:33:29.
+Error: Invariant FreshAssignments is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = <<"new", "new", "new">>
+/\ ready = <<>>
+/\ submitted = 0
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 0
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..2
+/\ held = <<<<>>, <<>>>>
+/\ grant = <<0, 0, 0>>
+/\ attempt = <<0, 0, 0>>
+/\ owner = <<0, 0, 0>>
+
+State 2: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+/\ phase = <<"ready", "new", "new">>
+/\ ready = <<1>>
+/\ submitted = 1
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 0
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..2
+/\ held = <<<<>>, <<>>>>
+/\ grant = <<0, 0, 0>>
+/\ attempt = <<0, 0, 0>>
+/\ owner = <<0, 0, 0>>
+
+State 3: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+/\ phase = <<"ready", "ready", "new">>
+/\ ready = <<1, 2>>
+/\ submitted = 2
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 0
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..2
+/\ held = <<<<>>, <<>>>>
+/\ grant = <<0, 0, 0>>
+/\ attempt = <<0, 0, 0>>
+/\ owner = <<0, 0, 0>>
+
+State 4: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+/\ phase = <<"leased", "ready", "new">>
+/\ ready = <<2>>
+/\ submitted = 2
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 1
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..2
+/\ held = <<<<1>>, <<>>>>
+/\ grant = <<1, 0, 0>>
+/\ attempt = <<0, 0, 0>>
+/\ owner = <<1, 0, 0>>
+
+State 5: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+/\ phase = <<"leased", "leased", "new">>
+/\ ready = <<>>
+/\ submitted = 2
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 2
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..2
+/\ held = <<<<1, 2>>, <<>>>>
+/\ grant = <<1, 2, 0>>
+/\ attempt = <<0, 0, 0>>
+/\ owner = <<1, 1, 0>>
+
+State 6: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+/\ phase = <<"leased", "leased", "new">>
+/\ ready = <<>>
+/\ submitted = 2
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> FALSE ]
+/\ serial = 3
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..2
+/\ held = <<<<2>>, <<1>>>>
+/\ grant = <<1, 2, 0>>
+/\ attempt = <<0, 0, 0>>
+/\ owner = <<2, 1, 0>>
+
+"CounterExample written: <repo>/.specular-lite/scheduler-4c682e7/output/controls/reused-assignment/check.log.trace.json"
+145 states generated, 66 distinct states found, 33 states left on queue.
+The depth of the complete state graph search is 6.
+Finished in 00s at (2026-12-30 11:33:29)
+Trace exploration spec path: ./MC_TTrace_1798610609.tla

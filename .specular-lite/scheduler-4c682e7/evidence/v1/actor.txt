@@ -1,0 +1,131 @@
+TLC2 Version 2026.12.27.014309 (rev: 52a6ba2)
+Running breadth-first search Model-Checking with fp 0 and seed -2405589844473751196 with 1 worker on 8 cores with 512MB heap and 64MB offheap memory [pid: 17101] (Mac OS X 26.0.1 aarch64, Homebrew 25.0.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Starting... (2026-12-30 11:30:29)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-30 11:30:29.
+Error: Invariant RestartAccounting is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = <<"new", "new">>
+/\ ready = <<>>
+/\ submitted = 0
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 0
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..2
+/\ held = <<<<>>, <<>>>>
+/\ grant = <<0, 0>>
+/\ attempt = <<0, 0>>
+/\ owner = <<0, 0>>
+
+State 2: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+/\ phase = <<"pending", "new">>
+/\ ready = <<>>
+/\ submitted = 1
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 0
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..2
+/\ held = <<<<>>, <<>>>>
+/\ grant = <<0, 0>>
+/\ attempt = <<0, 0>>
+/\ owner = <<0, 0>>
+
+State 3: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+/\ phase = <<"ready", "new">>
+/\ ready = <<1>>
+/\ submitted = 1
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 0
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..2
+/\ held = <<<<>>, <<>>>>
+/\ grant = <<0, 0>>
+/\ attempt = <<0, 0>>
+/\ owner = <<0, 0>>
+
+State 4: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+/\ phase = <<"leased", "new">>
+/\ ready = <<>>
+/\ submitted = 1
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 1
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 1
+/\ live = 1..2
+/\ held = <<<<1>>, <<>>>>
+/\ grant = <<1, 0>>
+/\ attempt = <<0, 0>>
+/\ owner = <<1, 0>>
+
+State 5: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+/\ phase = <<"ready", "new">>
+/\ ready = <<1>>
+/\ submitted = 1
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 1
+/\ restarts = 1
+/\ broken = FALSE
+/\ pin = 0
+/\ live = {2}
+/\ held = <<<<>>, <<>>>>
+/\ grant = <<1, 0>>
+/\ attempt = <<1, 0>>
+/\ owner = <<0, 0>>
+
+State 6: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+/\ phase = <<"leased", "new">>
+/\ ready = <<>>
+/\ submitted = 1
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 2
+/\ restarts = 1
+/\ broken = FALSE
+/\ pin = 2
+/\ live = {2}
+/\ held = <<<<>>, <<1>>>>
+/\ grant = <<2, 0>>
+/\ attempt = <<1, 0>>
+/\ owner = <<2, 0>>
+
+Error: TLC threw an unexpected exception.
+This was probably caused by an error in the spec or model.
+See the User Output or TLC Console for clues to what happened.
+The exception was a java.lang.RuntimeException
+: In evaluation, the identifier broken is either undefined or not an operator.
+line 25, col 8 to line 25, col 13 of module MC
+136 states generated, 70 distinct states found, 22 states left on queue.
+The depth of the complete state graph search is 7.
+Finished in 00s at (2026-12-30 11:30:29)
+Trace exploration spec path: ./MC_TTrace_1798610429.tla

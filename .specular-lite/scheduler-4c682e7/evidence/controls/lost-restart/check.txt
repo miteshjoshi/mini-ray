@@ -1,0 +1,88 @@
+TLC2 Version 2026.12.27.014309 (rev: 52a6ba2)
+Running breadth-first search Model-Checking with fp 0 and seed -6696961731745709506 with 1 worker on 8 cores with 512MB heap and 64MB offheap memory [pid: 17526] (Mac OS X 26.0.1 aarch64, Homebrew 25.0.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Starting... (2026-12-30 11:33:31)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-30 11:33:31.
+Error: Invariant RestartAccounting is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = <<"new", "new">>
+/\ ready = <<>>
+/\ submitted = 0
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 0
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..3
+/\ held = <<<<>>, <<>>, <<>>>>
+/\ grant = <<0, 0>>
+/\ attempt = <<0, 0>>
+/\ owner = <<0, 0>>
+
+State 2: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+/\ phase = <<"ready", "new">>
+/\ ready = <<1>>
+/\ submitted = 1
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 0
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = 1..3
+/\ held = <<<<>>, <<>>, <<>>>>
+/\ grant = <<0, 0>>
+/\ attempt = <<0, 0>>
+/\ owner = <<0, 0>>
+
+State 3: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+/\ phase = <<"leased", "new">>
+/\ ready = <<>>
+/\ submitted = 1
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> TRUE,
+  fresh |-> TRUE ]
+/\ serial = 1
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 1
+/\ live = 1..3
+/\ held = <<<<1>>, <<>>, <<>>>>
+/\ grant = <<1, 0>>
+/\ attempt = <<0, 0>>
+/\ owner = <<1, 0>>
+
+State 4: <MCNext line 29, col 5 to line 39, col 36 of module MC>
+/\ phase = <<"ready", "new">>
+/\ ready = <<1>>
+/\ submitted = 1
+/\ audit = [ steal |-> TRUE,
+  terminal |-> TRUE,
+  retry |-> TRUE,
+  restart |-> FALSE,
+  fresh |-> TRUE ]
+/\ serial = 1
+/\ restarts = 0
+/\ broken = FALSE
+/\ pin = 0
+/\ live = {2, 3}
+/\ held = <<<<>>, <<>>, <<>>>>
+/\ grant = <<1, 0>>
+/\ attempt = <<1, 0>>
+/\ owner = <<0, 0>>
+
+"CounterExample written: <repo>/.specular-lite/scheduler-4c682e7/output/controls/lost-restart/check.log.trace.json"
+45 states generated, 32 distinct states found, 21 states left on queue.
+The depth of the complete state graph search is 4.
+Finished in 00s at (2026-12-30 11:33:31)
+Trace exploration spec path: ./MC_TTrace_1798610611.tla

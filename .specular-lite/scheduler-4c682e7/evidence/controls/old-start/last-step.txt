@@ -1,0 +1,48 @@
+Comparing State 5 -> State 6
+Actions: MCNext -> MCNext
+
+Changed variables (6):
+
+  grant:
+    Before: [
+  1
+]
+    After:  [
+  2
+]
+
+  held:
+    Before: [
+  []
+]
+    After:  [
+  [
+    1
+  ]
+]
+
+  owner:
+    Before: [
+  0
+]
+    After:  [
+  1
+]
+
+  phase:
+    Before: [
+  "ready"
+]
+    After:  [
+  "leased"
+]
+
+  ready:
+    Before: [
+  1
+]
+    After:  []
+
+  serial:
+    Before: 1
+    After:  2

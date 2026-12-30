@@ -1,0 +1,10 @@
+running 7 tests
+test poll_capacity_cannot_override_registered_slots ... ok
+test terminal_failure_reaches_pending_and_late_consumers ... ok
+test stale_reports_cannot_replace_a_same_worker_retry ... ok
+test unstarted_assignment_cannot_report_results ... ok
+test constructor_survives_cleanup_until_restart_budget_exhausted ... ok
+test wrong_output_cannot_overwrite_another_object ... ok
+test polling_during_submission_and_exhausted_recovery ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
