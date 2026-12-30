@@ -25,15 +25,24 @@ The last two rows share **one test**. The test covers death before start acknowl
 
 ### Live-worker heartbeat loss and tracing
 
-**2026-12-30 · [`74a50a1`][tracing] · 163 Rust tests passed locally** with
+**2026-12-30 · [`4e1e727`][tracing] · 163 Rust tests passed locally** with
 `cargo test --workspace --locked`. All three checks use in-process gRPC.
 See the [trace guide](lifecycle-tracing.md) for the command and event fields.
 
 | Guarantee | Evidence | Assumptions and limits | Revisit when |
 | --- | --- | --- | --- |
-| The replacement's output survives both a stale failure and a late completion. | [`live_worker_loses_heartbeats`][overlap] | Heartbeats stop while other RPCs work. Both handlers increment the counter. Effects can repeat. | Expiry, retry or report validation changes. |
+| The replacement's output survives both a stale failure and a late completion. | [`live_worker_loses_heartbeats`][overlap] | The lease survives 12 seconds of heartbeats with a 10-second timeout. Once heartbeats stop, other RPCs still work. Both handlers increment the counter. | Expiry, retry or report validation changes. |
 | A steal links both owners and grants through the terminal failure. | [`stolen_lease_links_both_grants_and_terminal_failure`][stolen] | A missing handler triggers failure with zero retries. | Stealing or report handling changes. |
 | The head and worker record the same actor sequence and assignment. | [`actor_sequence_survives_the_wire`][actor-trace] | Two consecutive calls use the updated lease format. | The protocol or actor sequencing changes. |
+
+**Why the renewal check matters.** On 2026-12-30, a local in-process gRPC
+experiment changed only `Scheduler::heartbeat_with_resources` in a scratch
+copy of `4e1e727`. The head still acknowledged heartbeats but skipped the
+`last_heartbeat` update. The [earlier test][early-heartbeat] passed because
+both heartbeats arrived near registration. The revised test failed at
+the renewal assertion. The trace showed `lease_expired` while heartbeats
+were still arriving. Repeat this check if the timeout or heartbeat cadence
+changes.
 
 The experiment in [#5][loss] rules out treating expiry as proof that the
 old handler stopped. Keep the assignment checks for stored results and
@@ -92,7 +101,8 @@ Copy this block into the relevant maintained feature document.
 [death]: https://github.com/miteshjoshi/mini-ray/blob/ead65e851fec27c721db411341e8513b4255287f/crates/mini-ray-worker/src/process_recovery.rs#L403
 [fix]: https://github.com/miteshjoshi/mini-ray/commit/7dfde3fdc97b2d067a338b6980a9f1d49411eb05
 [worker]: https://github.com/miteshjoshi/mini-ray/blob/ead65e851fec27c721db411341e8513b4255287f/crates/mini-ray-worker/src/lib.rs#L207
-[tracing]: https://github.com/miteshjoshi/mini-ray/commit/74a50a1240fc3a0b511328f17c9fe41e8fb27875
-[overlap]: https://github.com/miteshjoshi/mini-ray/blob/74a50a1240fc3a0b511328f17c9fe41e8fb27875/crates/mini-ray-worker/tests/lifecycle.rs#L148
-[stolen]: https://github.com/miteshjoshi/mini-ray/blob/74a50a1240fc3a0b511328f17c9fe41e8fb27875/crates/mini-ray-worker/tests/lifecycle.rs#L271
-[actor-trace]: https://github.com/miteshjoshi/mini-ray/blob/74a50a1240fc3a0b511328f17c9fe41e8fb27875/crates/mini-ray-worker/tests/lifecycle.rs#L342
+[tracing]: https://github.com/miteshjoshi/mini-ray/commit/4e1e72718672af5a7b04ccd40bc8c7c771f827c2
+[overlap]: https://github.com/miteshjoshi/mini-ray/blob/4e1e72718672af5a7b04ccd40bc8c7c771f827c2/crates/mini-ray-worker/tests/lifecycle.rs#L148
+[stolen]: https://github.com/miteshjoshi/mini-ray/blob/4e1e72718672af5a7b04ccd40bc8c7c771f827c2/crates/mini-ray-worker/tests/lifecycle.rs#L279
+[actor-trace]: https://github.com/miteshjoshi/mini-ray/blob/4e1e72718672af5a7b04ccd40bc8c7c771f827c2/crates/mini-ray-worker/tests/lifecycle.rs#L350
+[early-heartbeat]: https://github.com/miteshjoshi/mini-ray/blob/74a50a1240fc3a0b511328f17c9fe41e8fb27875/crates/mini-ray-worker/tests/lifecycle.rs#L148
