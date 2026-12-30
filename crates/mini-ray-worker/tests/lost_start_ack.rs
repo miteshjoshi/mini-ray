@@ -2,7 +2,6 @@
 //! it owns the task, so it must not run the handler.
 use mini_ray_client::Client;
 use mini_ray_core::{MiniRayError, ObjectId, ObjectRef};
-use mini_ray_head::HeadService;
 use mini_ray_proto::miniray::v1::{
     head_client::HeadClient,
     head_server::{Head, HeadServer},
@@ -10,15 +9,19 @@ use mini_ray_proto::miniray::v1::{
 };
 use mini_ray_runtime::TaskRegistry;
 use mini_ray_worker::{Worker, WorkerConfig};
-use std::net::TcpListener;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Mutex, OnceLock,
 };
 use std::time::Duration;
+use tokio::net::TcpListener;
+use tokio::sync::Notify;
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
-use tonic::{transport::Server, Request, Response, Status};
+use tonic::{
+    transport::{server::TcpIncoming, Channel, Server},
+    Request, Response, Status,
+};
 
 const LIMIT: Duration = Duration::from_secs(20);
 
@@ -28,13 +31,16 @@ struct Observed {
     leases: Mutex<Vec<(String, TaskLease)>>,
     lost_replies: AtomicUsize,
     unregistered: Mutex<Vec<String>>,
+    lost_unregisters: AtomicUsize,
+    first_start: Notify,
+    heartbeat_ack: Notify,
 }
 
-/// Forwards every call to a real head and replaces one worker's accepted
-/// start replies with `UNAVAILABLE`.
+/// Proxy to the production head server, including its background expiry loop.
 #[derive(Clone)]
 struct LossyHead {
-    head: HeadService,
+    head: HeadClient<Channel>,
+    drop_unregister: bool,
     seen: Arc<Observed>,
 }
 
@@ -44,7 +50,7 @@ macro_rules! lossy_head {
         impl Head for LossyHead {
             $(
                 async fn $method(&self, request: Request<$req>) -> Result<Response<$res>, Status> {
-                    self.head.$method(request).await
+                    self.head.clone().$method(request).await
                 }
             )*
 
@@ -53,7 +59,7 @@ macro_rules! lossy_head {
                 request: Request<PollTaskRequest>,
             ) -> Result<Response<PollTaskResponse>, Status> {
                 let worker = request.get_ref().worker_id.clone();
-                let response = self.head.poll_task(request).await?;
+                let response = self.head.clone().poll_task(request).await?;
                 let leases = response.get_ref().tasks.iter().cloned();
                 self.seen
                     .leases
@@ -68,10 +74,30 @@ macro_rules! lossy_head {
                 request: Request<StartTaskRequest>,
             ) -> Result<Response<StartTaskResponse>, Status> {
                 let lossy = self.seen.victim.get() == Some(&request.get_ref().worker_id);
-                let response = self.head.start_task(request).await?;
+                let response = self.head.clone().start_task(request).await?;
                 if lossy && response.get_ref().accepted {
-                    self.seen.lost_replies.fetch_add(1, Ordering::SeqCst);
+                    if self.seen.lost_replies.fetch_add(1, Ordering::SeqCst) == 0 {
+                        self.seen.first_start.notify_one();
+                        self.seen.heartbeat_ack.notified().await;
+                    }
                     return Err(Status::unavailable("lost start acknowledgement"));
+                }
+                Ok(response)
+            }
+
+            async fn heartbeat(
+                &self,
+                request: Request<HeartbeatRequest>,
+            ) -> Result<Response<HeartbeatResponse>, Status> {
+                // Hold the victim's first pressure sample until after leasing.
+                // Release the first start error only after a real heartbeat.
+                let victim = self.seen.victim.get() == Some(&request.get_ref().worker_id);
+                if victim && self.seen.lost_replies.load(Ordering::SeqCst) == 0 {
+                    self.seen.first_start.notified().await;
+                }
+                let response = self.head.clone().heartbeat(request).await?;
+                if victim {
+                    self.seen.heartbeat_ack.notify_one();
                 }
                 Ok(response)
             }
@@ -81,7 +107,13 @@ macro_rules! lossy_head {
                 request: Request<UnregisterWorkerRequest>,
             ) -> Result<Response<UnregisterWorkerResponse>, Status> {
                 let worker = request.get_ref().worker_id.clone();
-                let response = self.head.unregister_worker(request).await?;
+                if self.drop_unregister && self.seen.victim.get() == Some(&worker) {
+                    // Fail before forwarding. Losing only the reply would still
+                    // let the head release the leases immediately.
+                    self.seen.lost_unregisters.fetch_add(1, Ordering::SeqCst);
+                    return Err(Status::unavailable("unregister not delivered"));
+                }
+                let response = self.head.clone().unregister_worker(request).await?;
                 self.seen.unregistered.lock().unwrap().push(worker);
                 Ok(response)
             }
@@ -91,7 +123,6 @@ macro_rules! lossy_head {
 
 lossy_head!(
     register_worker(RegisterWorkerRequest) -> RegisterWorkerResponse,
-    heartbeat(HeartbeatRequest) -> HeartbeatResponse,
     put_object(PutObjectRequest) -> PutObjectResponse,
     get_object(GetObjectRequest) -> GetObjectResponse,
     submit_task(SubmitTaskRequest) -> SubmitTaskResponse,
@@ -102,7 +133,7 @@ lossy_head!(
     list_replicas(ListReplicasRequest) -> ListReplicasResponse,
 );
 
-async fn counting_worker(url: &str) -> (Worker, Arc<AtomicUsize>) {
+async fn counting_worker(url: &str, slots: u32) -> (Worker, Arc<AtomicUsize>) {
     let runs = Arc::new(AtomicUsize::new(0));
     let entered = runs.clone();
     let mut registry = TaskRegistry::new();
@@ -112,85 +143,144 @@ async fn counting_worker(url: &str) -> (Worker, Arc<AtomicUsize>) {
             41u64
         })
         .unwrap();
-    let worker = Worker::connect(WorkerConfig::new(url, 1), registry)
+    let worker = Worker::connect(WorkerConfig::new(url, slots), registry)
         .await
         .unwrap();
     (worker, runs)
 }
 
-async fn lose_start_ack(max_retries: u32) {
-    let address = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
-    let url = format!("http://{address}");
-    let seen = Arc::new(Observed::default());
-    let service = LossyHead {
-        head: HeadService::with_defaults(),
-        seen: seen.clone(),
-    };
-    let mut server = JoinSet::new();
-    server.spawn(async move {
-        Server::builder()
-            .add_service(HeadServer::new(service))
-            .serve(address)
+struct Cluster {
+    url: String,
+    client: Client,
+    rpc: HeadClient<Channel>,
+    seen: Arc<Observed>,
+    _servers: JoinSet<()>,
+}
+
+impl Cluster {
+    async fn start(drop_unregister: bool) -> Self {
+        let addr = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let mut servers = JoinSet::new();
+        servers.spawn(async move { mini_ray_head::serve(addr).await.unwrap() });
+        let head_url = format!("http://{addr}");
+        let rpc = loop {
+            if let Ok(rpc) = HeadClient::connect(head_url.clone()).await {
+                break rpc;
+            }
+            if let Some(exit) = servers.try_join_next() {
+                panic!("head exited before startup: {exit:?}");
+            }
+            sleep(Duration::from_millis(20)).await;
+        };
+        let seen = Arc::new(Observed::default());
+        let service = LossyHead {
+            head: rpc.clone(),
+            seen: seen.clone(),
+            drop_unregister,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let incoming = TcpIncoming::from_listener(listener, true, None).unwrap();
+        servers.spawn(async move {
+            Server::builder()
+                .add_service(HeadServer::new(service))
+                .serve_with_incoming(incoming)
+                .await
+                .unwrap();
+        });
+        let client = Client::connect(head_url).await.unwrap();
+        Self {
+            url,
+            client,
+            rpc,
+            seen,
+            _servers: servers,
+        }
+    }
+
+    async fn submit(&mut self, max_retries: u32) -> (String, ObjectRef<u64>) {
+        let output = ObjectRef::<u64>::new(ObjectId::new());
+        let response = self
+            .rpc
+            .submit_task(SubmitTaskRequest {
+                function_id: "work".into(),
+                output_id: output.id().to_string(),
+                max_retries,
+                ..Default::default()
+            })
             .await
             .unwrap();
-    });
-    let client = loop {
-        if let Ok(client) = Client::connect(&url).await {
-            break client;
+        (response.into_inner().task_id, output)
+    }
+
+    async fn run_victim(&self, outputs: &[ObjectRef<u64>]) -> Arc<AtomicUsize> {
+        let (original, runs) = counting_worker(&self.url, outputs.len() as u32).await;
+        let id = original.worker_id().to_string();
+        self.seen.victim.set(id.clone()).unwrap();
+        // Exercise the real heartbeat loop and unregister path on a start error.
+        let error = original.run().await.unwrap_err();
+        assert!(
+            error.to_string().contains("lost start acknowledgement"),
+            "{error}"
+        );
+        assert_eq!(self.seen.lost_replies.load(Ordering::SeqCst), outputs.len());
+        assert_eq!(runs.load(Ordering::SeqCst), 0);
+        let leases = self.seen.leases.lock().unwrap();
+        assert_eq!(leases.len(), outputs.len());
+        for output in outputs {
+            assert!(leases.iter().any(|(worker, lease)| {
+                worker == &id && lease.attempt == 0 && lease.output_id == output.id().to_string()
+            }));
         }
-        sleep(Duration::from_millis(20)).await;
-    };
+        runs
+    }
 
-    let output = ObjectRef::<u64>::new(ObjectId::new());
-    HeadClient::connect(url.clone())
-        .await
-        .unwrap()
-        .submit_task(SubmitTaskRequest {
-            function_id: "work".into(),
-            output_id: output.id().to_string(),
-            max_retries,
-            ..Default::default()
-        })
-        .await
-        .unwrap();
+    async fn run_replacement(&self, retryable: Option<ObjectRef<u64>>) {
+        let initial = self.seen.leases.lock().unwrap().clone();
+        let (mut replacement, runs) = counting_worker(&self.url, initial.len() as u32).await;
+        let id = replacement.worker_id().to_string();
+        assert_ne!(self.seen.victim.get(), Some(&id));
+        replacement.register().await.unwrap();
+        let expected = usize::from(retryable.is_some());
+        assert_eq!(replacement.poll_and_execute_once().await.unwrap(), expected);
+        assert_eq!(replacement.poll_and_execute_once().await.unwrap(), 0);
+        assert_eq!(runs.load(Ordering::SeqCst), expected);
+        let leases = self.seen.leases.lock().unwrap().clone();
+        assert_eq!(leases.len(), initial.len() + expected);
+        if let Some(output) = retryable {
+            let (_, first) = initial
+                .iter()
+                .find(|(_, lease)| lease.output_id == output.id().to_string())
+                .unwrap();
+            let (worker, retry) = &leases[initial.len()];
+            assert_eq!((worker, retry.attempt), (&id, 1));
+            assert_eq!(retry.task_id, first.task_id);
+            assert_eq!(retry.output_id, first.output_id);
+            assert_ne!(retry.assignment_id, first.assignment_id);
+            assert_eq!(self.client.get(output).await.unwrap(), 41);
+        }
+    }
+}
 
-    // Use the production run loop so its unregister call is part of the test.
-    let (original, original_runs) = counting_worker(&url).await;
-    let original_id = original.worker_id().to_string();
-    seen.victim.set(original_id.clone()).unwrap();
-    let error = original.run().await.unwrap_err();
-    assert!(
-        error.to_string().contains("lost start acknowledgement"),
-        "{error}"
+async fn lose_start_ack(max_retries: u32) {
+    let mut cluster = Cluster::start(false).await;
+    let (_, output) = cluster.submit(max_retries).await;
+    let original_runs = cluster.run_victim(&[output]).await;
+    let seen = &cluster.seen;
+    assert_eq!(
+        *seen.unregistered.lock().unwrap(),
+        [seen.victim.get().unwrap().clone()]
     );
-    assert_eq!(seen.lost_replies.load(Ordering::SeqCst), 1);
+    cluster
+        .run_replacement((max_retries > 0).then_some(output))
+        .await;
     assert_eq!(original_runs.load(Ordering::SeqCst), 0);
-    assert_eq!(*seen.unregistered.lock().unwrap(), [original_id.clone()]);
-
-    let (mut replacement, replacement_runs) = counting_worker(&url).await;
-    let replacement_id = replacement.worker_id().to_string();
-    replacement.register().await.unwrap();
-    let expected = max_retries as usize;
-    assert_eq!(replacement.poll_and_execute_once().await.unwrap(), expected);
-    assert_eq!(replacement.poll_and_execute_once().await.unwrap(), 0);
-    assert_eq!(replacement_runs.load(Ordering::SeqCst), expected);
-    assert_eq!(original_runs.load(Ordering::SeqCst), 0);
-
-    let leases = seen.leases.lock().unwrap().clone();
-    assert_eq!(leases.len(), 1 + expected);
-    let (worker, first) = &leases[0];
-    assert_eq!((worker, first.attempt), (&original_id, 0));
-    if let Some((worker, retry)) = leases.get(1) {
-        assert_eq!((worker, retry.attempt), (&replacement_id, 1));
-        assert_eq!(retry.task_id, first.task_id);
-        assert_eq!(retry.output_id, first.output_id);
-        assert_ne!(retry.assignment_id, first.assignment_id);
-        assert_eq!(client.get(output).await.unwrap(), 41);
-    } else {
-        let error = client.get(output).await.unwrap_err();
+    if max_retries == 0 {
+        let error = cluster.client.get(output).await.unwrap_err();
         assert!(
             matches!(&error, MiniRayError::TaskFailed(s) if s.contains("worker unregistered")),
             "{error:?}"
@@ -206,4 +296,43 @@ async fn lost_start_ack_retries_on_another_worker() {
 #[tokio::test]
 async fn lost_start_ack_without_retries_fails_the_task() {
     timeout(LIMIT, lose_start_ack(0)).await.unwrap();
+}
+
+#[tokio::test]
+async fn lost_start_ack_and_failed_unregister_recover_on_heartbeat_expiry() {
+    timeout(Duration::from_secs(35), async {
+        let mut cluster = Cluster::start(true).await;
+        let (_, retryable) = cluster.submit(1).await;
+        let (failed_id, exhausted) = cluster.submit(0).await;
+        let original_runs = cluster.run_victim(&[retryable, exhausted]).await;
+        let seen = &cluster.seen;
+        assert_eq!(seen.lost_unregisters.load(Ordering::SeqCst), 1);
+        assert!(seen.unregistered.lock().unwrap().is_empty());
+
+        // Both starts were accepted. Unregister must have left the outputs pending.
+        for output in [retryable, exhausted] {
+            let error = cluster
+                .rpc
+                .get_object(GetObjectRequest {
+                    object_id: output.id().to_string(),
+                })
+                .await
+                .unwrap_err();
+            assert_eq!(error.code(), tonic::Code::NotFound, "{error}");
+        }
+
+        // PollTask also triggers cleanup. Wait for background expiry through
+        // GetObject alone before connecting a replacement.
+        let error = cluster.client.wait(exhausted, LIMIT).await.unwrap_err();
+        assert!(
+            matches!(&error, MiniRayError::TaskFailed(s)
+                if s.contains("worker heartbeat expired") && s.contains(&failed_id)),
+            "{error:?}"
+        );
+
+        cluster.run_replacement(Some(retryable)).await;
+        assert_eq!(original_runs.load(Ordering::SeqCst), 0);
+    })
+    .await
+    .expect("recovery did not finish");
 }
