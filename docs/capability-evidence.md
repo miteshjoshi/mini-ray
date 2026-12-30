@@ -48,10 +48,27 @@ The experiment in [#5][loss] rules out treating expiry as proof that the
 old handler stopped. Keep the assignment checks for stored results and
 deduplicate external effects at their destination when needed.
 
+### Retry and restart exhaustion after two deaths
+
+**2026-12-30 · [`1b683e9`][budgets] · 164 Rust tests passed locally** with
+`cargo test --workspace --locked --quiet`. The separate-process test
+[`process_recovery::second_worker_death`][twice] for [#6][second] also passed
+three concurrent runs. See the [reproduction command](architecture.md#two-successive-worker-deaths).
+
+| Guarantee | Evidence | Assumptions and limits | Revisit when |
+| --- | --- | --- | --- |
+| The task fails after its only retry dies. | The handler runs once per killed worker. The replacement receives attempt 1 with the original task and output IDs and a fresh assignment. A third worker leases only a fresh task, then polls an empty queue. | The client observes each expiry before the next worker polls. The head stays alive. | Retry accounting or expiry changes. |
+| The actor fails after its only restart dies. | The interrupted method sees 15 on the original and 10 on the replacement. Both outstanding calls report restart exhaustion. A new call is rejected. | The method has two retries, leaving one available at the second death. | Reconstruction, restart accounting or call ordering changes. |
+
+Two independent changes in a scratch copy made the test fail. Removing
+the attempt increment in [`Scheduler::release_worker`][attempt-increment]
+left the replacement at attempt 0. Removing the restart increment in
+[`HeadState::recover_actors`][restart-increment] left the interrupted
+call without a terminal failure after the second expiry.
+
 ## Where evidence is still missing
 
 - **Implemented** · [`Worker::execute_leases`][worker] skips dispatch on a `StartTask` transport error. Once the batch finishes, `Worker::run` attempts to unregister and returns an error. If the request never reaches the head, heartbeat expiry can still reclaim the assignment. When the head removes the worker, a task it still owns consumes a retry or fails if none remain, even if its handler never ran. This sequence comes from reading the code. The queued-lease test above exercises an explicit rejection. To verify a lost acknowledgement, drop the response after the head accepts the start and check the handler count, worker exit, retry attempt and zero-retry failure.
-- **Planned** · [#6][second] kills a replacement after a retry or restart has already been used. Zero-budget cases alone cannot detect a missing budget increment.
 
 ## Recording an unexpected result
 
@@ -106,3 +123,7 @@ Copy this block into the relevant maintained feature document.
 [stolen]: https://github.com/miteshjoshi/mini-ray/blob/4e1e72718672af5a7b04ccd40bc8c7c771f827c2/crates/mini-ray-worker/tests/lifecycle.rs#L279
 [actor-trace]: https://github.com/miteshjoshi/mini-ray/blob/4e1e72718672af5a7b04ccd40bc8c7c771f827c2/crates/mini-ray-worker/tests/lifecycle.rs#L350
 [early-heartbeat]: https://github.com/miteshjoshi/mini-ray/blob/74a50a1240fc3a0b511328f17c9fe41e8fb27875/crates/mini-ray-worker/tests/lifecycle.rs#L148
+[budgets]: https://github.com/miteshjoshi/mini-ray/commit/1b683e9db6ff7a91d4dc2184d268d88a9d7175f3
+[twice]: https://github.com/miteshjoshi/mini-ray/blob/1b683e9db6ff7a91d4dc2184d268d88a9d7175f3/crates/mini-ray-worker/src/process_recovery.rs#L439-L546
+[attempt-increment]: https://github.com/miteshjoshi/mini-ray/blob/1b683e9db6ff7a91d4dc2184d268d88a9d7175f3/crates/mini-ray-scheduler/src/lib.rs#L596
+[restart-increment]: https://github.com/miteshjoshi/mini-ray/blob/1b683e9db6ff7a91d4dc2184d268d88a9d7175f3/crates/mini-ray-head/src/lib.rs#L188

@@ -53,23 +53,30 @@ keeps the old handler alive while a replacement executes the same task.
 
 ## Worker process recovery
 
-Run the separate-process regression from the repository root. It also runs in
-`cargo test --workspace` and normally takes about 11 seconds.
+Run both separate-process tests from the repository root. They also run in
+`cargo test --workspace`. Each worker death takes about 11 seconds to detect.
 
 ```sh
-cargo test --locked -p mini-ray-worker --lib process_recovery::worker_death -- --exact
+cargo test --locked -p mini-ray-worker --lib process_recovery::
 ```
 
-The test starts the head service and a worker fixture in separate child
-processes on loopback. The fixture uses the worker's polling and execution
-paths with controlled handlers. The test waits for the lease records, handler
-entry and an acknowledged heartbeat with three running and two queued tasks.
-The worker keeps sending heartbeats every second while its handlers block, so
-only its death can stop them. The test then kills it without unregistering it.
+Both tests keep the head alive in its own process on loopback. Before each
+kill the parent waits for lease records, handler entry and an acknowledged
+heartbeat with the expected running and queued counts. The worker runs its
+normal heartbeat loop every second until the parent kills it without
+unregistering it. On Unix the parent verifies SIGKILL.
 
-The client waits for the task with zero retries to report heartbeat expiry.
-Only then does the test start the replacement. This ordering exercises the
-head's background cleanup loop because worker polls can also trigger cleanup.
+After each kill the client waits for a terminal failure before the next
+worker can poll. This isolates the head's background cleanup loop because
+worker polls can also trigger cleanup. The first failure comes from a task
+with zero retries. Both tests check that retried work keeps its task and
+output IDs, changes workers and assignment IDs, and advances to attempt 1.
+On failure the parent prints the directory containing child logs and lease
+records. Successful runs remove the directory.
+
+### One worker death
+
+`worker_death` kills a worker with three running and two queued tasks.
 
 | Work at the time of death | Expected result |
 | --- | --- |
@@ -79,12 +86,28 @@ head's background cleanup loop because worker polls can also trigger cleanup.
 | Interrupted counter with one restart | A counter previously changed from 10 to 15 is rebuilt from 10. Adding 3 returns 13. |
 | Counter with zero restarts | Its leased and pending calls fail, and the head rejects new calls. |
 
-For every retry the test checks the same task and output IDs, a different
-worker and assignment, and an attempt increase from zero to one. On failure
-the test prints the directory containing child logs and lease records. On
-success it removes that directory. The test keeps the head alive throughout.
-It does not cover a live handler losing heartbeats, durable recovery or
-exactly-once external effects.
+### Two successive worker deaths
+
+Run the budget exhaustion test alone with
+
+```sh
+cargo test --locked -p mini-ray-worker --lib process_recovery::second_worker_death -- --exact
+```
+
+Both workers die inside the same stateless task and counter method. Each
+handler runs once per worker. The original counter holds 15 after a warm-up
+call. On the replacement, the interrupted method sees the constructor value
+10 again.
+
+- The task has one retry. Its terminal heartbeat expiry error confirms the
+  second cleanup. A third worker executes only a fresh control task and
+  receives no leases on its next poll.
+- The counter has one restart. Its interrupted method has two retries, so
+  one remains at the second death. The interrupted and pending calls both
+  fail with `actor restart budget exhausted`. The head rejects a new call.
+
+For the separate live-worker case, see [lifecycle tracing](lifecycle-tracing.md).
+Neither process test covers durable recovery or exactly-once external effects.
 
 ## Memory and Disk Pressure
 
