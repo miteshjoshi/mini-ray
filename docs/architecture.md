@@ -37,6 +37,13 @@ head releases the leases on heartbeat expiry. Both paths apply the normal
 retry budget, including for leases still queued when the worker is removed.
 Callers using `poll_and_execute_once` directly manage their own cleanup.
 
+Each `PollTask` reply has its own **5-second** limit, set through
+`WorkerConfig::poll_task_timeout` or `--poll-task-timeout-ms`. The head may
+have leased tasks in a reply that never arrives, and another poll would not
+return them. `Worker::run` therefore stops heartbeats and attempts to
+unregister, as it does after a start timeout. A head that takes longer than
+the limit to answer also makes a healthy worker exit.
+
 A completion or failure must match the running worker, task and assignment. The head also checks the declared output ID before storing any bytes. Once a report succeeds, the head rejects duplicates and stale reports with `FAILED_PRECONDITION`. They cannot replace output bytes, consume another retry or release dependencies again. Upgrade the head and workers together because older workers omit this handshake.
 
 Failed tasks retry until `max_retries` is exhausted. A terminal failure propagates to pending consumers of a missing output and to later consumers while the failure record exists. Supplying the object explicitly allows new consumers to use it. Already failed tasks stay terminal. Worker expiry can trigger retries even if a disconnected handler is still running, so external side effects can occur more than once.

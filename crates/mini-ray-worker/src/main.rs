@@ -16,6 +16,9 @@ struct Args {
     head: String,
     #[arg(long, default_value_t = 1)]
     slots: u32,
+    /// Maximum wait for a PollTask reply in milliseconds (default 5000).
+    #[arg(long)]
+    poll_task_timeout_ms: Option<std::num::NonZeroU64>,
     /// Maximum wait for a StartTask acknowledgement in milliseconds (default 5000).
     #[arg(long)]
     start_task_timeout_ms: Option<std::num::NonZeroU64>,
@@ -113,6 +116,9 @@ async fn main() -> Result<()> {
     }
 
     let mut config = WorkerConfig::new(args.head, args.slots);
+    if let Some(ms) = args.poll_task_timeout_ms {
+        config.poll_task_timeout = std::time::Duration::from_millis(ms.get());
+    }
     if let Some(ms) = args.start_task_timeout_ms {
         config.start_task_timeout = std::time::Duration::from_millis(ms.get());
     }

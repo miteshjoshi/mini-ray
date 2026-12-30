@@ -137,6 +137,27 @@ with `cargo test --locked -p mini-ray-worker --test lost_start_ack stalled_start
 These tests stall a single RPC while the head and heartbeat channel remain
 available. They do not bound handler execution, reporting, or worker shutdown.
 
+### Stalled poll replies
+
+On 2026-12-30, the same proxy let the production head lease a task and then
+held the `PollTask` reply open. At `39f6aea` the task had not run after
+20 seconds. The worker kept sending heartbeats, and a healthy worker could not
+take the task because stealing skips workers that hold a single lease.
+
+The worker now [limits each poll](architecture.md#task-lifecycle). Reproduce
+the three cases with
+`cargo test --locked -p mini-ray-worker --test lost_start_ack stalled_poll_reply`.
+
+- With successful unregister, a replacement ran the task once at attempt 1
+  with a new assignment.
+- With a one-second limit, a healthy worker that was already polling
+  completed the task within four seconds.
+- When the proxy rejected unregister, background heartbeat expiry failed the
+  zero-retry task before another worker polled. The replacement then
+  completed the other task once.
+
+A stalled completion or failure report can still block a worker indefinitely.
+
 ## Recording an unexpected result
 
 Reduce the failure to the smallest repeatable sequence. Keep the observation that distinguishes the old behavior from the repair. When changing a guarantee, update its row with the new evidence and preserve the scope of earlier results.
