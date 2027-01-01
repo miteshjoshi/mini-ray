@@ -46,6 +46,19 @@ the limit to answer also makes a healthy worker exit.
 
 A completion or failure must match the running worker, task and assignment. The head also checks the declared output ID before storing any bytes. Once a report succeeds, the head rejects duplicates and stale reports with `FAILED_PRECONDITION`. They cannot replace output bytes, consume another retry or release dependencies again. Upgrade the head and workers together because older workers omit this handshake.
 
+Each `CompleteTask` or `FailTask` RPC has a **5-second** deadline by default,
+set through `WorkerConfig::task_report_timeout` or `--task-report-timeout-ms`.
+It covers sending the report and waiting for the reply, including uploading
+the output. Allow extra time for large results or a slow head. The timer
+starts after input fetching and handler execution.
+
+On timeout the worker records a transport error and sends no further report
+for that assignment. The head may already have stored the output or applied
+the failure. After the batch finishes, `Worker::run` stops heartbeats and
+attempts to unregister. Unregister or heartbeat expiry recovers outstanding
+leases. An accepted report keeps its effect. Other handlers in the batch
+and unregister itself can still delay worker shutdown.
+
 Failed tasks retry until `max_retries` is exhausted. A terminal failure propagates to pending consumers of a missing output and to later consumers while the failure record exists. Supplying the object explicitly allows new consumers to use it. Already failed tasks stay terminal. Worker expiry can trigger retries even if a disconnected handler is still running, so external side effects can occur more than once.
 
 ## Worker Execution

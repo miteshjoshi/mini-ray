@@ -156,7 +156,35 @@ the three cases with
   zero-retry task before another worker polled. The replacement then
   completed the other task once.
 
-A stalled completion or failure report can still block a worker indefinitely.
+### Stalled completion and failure reports
+
+On 2026-12-31, the [report tests](../crates/mini-ray-worker/tests/report_timeouts/mod.rs)
+reproduced a hang on `9823042` for both `CompleteTask` and `FailTask`.
+With two reports in flight, the worker was still waiting after 12 seconds
+and 12 heartbeats. This happened both before delivery and after the head
+had accepted the reports.
+
+All 179 workspace tests passed locally after the fix. The five new cases
+also passed in three concurrent runs. Reproduce the [deadline checks](architecture.md#task-lifecycle) with
+`cargo test --locked -p mini-ray-worker --test lost_start_ack report_timeouts`.
+
+- **Before delivery**, the proxy held both reports and rejected unregister.
+  At the default five-second deadline the worker stopped renewing the leases.
+  The zero-retry task failed from background expiry before the replacement
+  polled. The replacement received attempt 1 with a fresh assignment and
+  returned 41. A handler can therefore run again after producing a result.
+- **After acceptance**, the proxy withheld both replies. With a one-second
+  deadline the worker unregistered. Committed outputs remained 17 and the
+  replacement received no work. Accepted failures preserved the original
+  zero-retry error and scheduled exactly one retry for the other task.
+  In all four loopback cases the worker sent one report per assignment.
+- **Actor coverage** used a separate worker process running `Counter.increment` with
+  `--task-report-timeout-ms 1000`. The head applied the completion. The
+  worker traced `report_timeout` with the actor ID and exited with a
+  transport error. The client still read 13.
+
+The proxy isolates the report RPC while heartbeats can reach the head.
+These checks do not bound input fetches, handler execution or unregister.
 
 ## Recording an unexpected result
 
