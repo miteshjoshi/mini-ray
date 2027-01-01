@@ -236,6 +236,25 @@ Reproduce the [bounded cleanup](architecture.md#worker-shutdown) checks with
 The proxy observed one unregister attempt and no further heartbeats
 during cleanup. These tests do not bound the time to finish a running handler.
 
+### Stalled worker registration
+
+On 2027-01-01, a probe on `5645071` held back the `RegisterWorker` reply.
+The worker was still waiting after 25 seconds, with no error logged.
+
+The [registration tests](../crates/mini-ray-worker/tests/register_timeouts/mod.rs)
+cover the fix. All 191 workspace tests passed locally. Run them with
+`cargo test --locked -p mini-ray-worker --test lost_start_ack register_timeouts`.
+The filter also matches the unregister tests.
+
+- **Before and after delivery**, at the default limit, the worker returned a
+  transport error after one attempt. It sent no heartbeat, poll or
+  unregister. A healthy worker then completed a waiting zero-retry task.
+- **Direct registration** timed out at 500 ms after the head had accepted
+  it. Registering the same worker again succeeded, and it ran a task.
+- **Silent server**: a worker process with `--register-timeout-ms 1500`
+  connected to a listener that never answered. It traced `register_timeout` and
+  exited with status 1 within four seconds.
+
 ## Recording an unexpected result
 
 Reduce the failure to the smallest repeatable sequence. Keep the observation that distinguishes the old behavior from the repair. When changing a guarantee, update its row with the new evidence and preserve the scope of earlier results.

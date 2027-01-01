@@ -2,8 +2,10 @@
 //! it owns the task, so it must not run the handler. A stalled `PollTask` reply
 //! hides leases from the worker in the same way.
 //! Reports can stall either before or after the head applies their effects.
+//! A worker whose registration stalls holds no work and exits.
 //! A stalled input fetch fails only its own task, because no handler has run.
 mod fetch_timeouts;
+mod register_timeouts;
 mod report_timeouts;
 mod unregister_timeouts;
 
@@ -41,6 +43,8 @@ enum ReplyFault {
     StallReport(Delivery),
     /// Stall the first `GetObject` for `Observed::stalled_object`.
     StallFetch,
+    /// Stall the first registrant's first `RegisterWorker`.
+    StallRegister(Delivery),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,8 +140,20 @@ macro_rules! lossy_head {
                 request: Request<RegisterWorkerRequest>,
             ) -> Result<Response<RegisterWorkerResponse>, Status> {
                 // The CLI worker generates its own ID. Target only the first registrant.
-                if matches!(self.fault, ReplyFault::StallReport(_) | ReplyFault::None) {
+                if matches!(
+                    self.fault,
+                    ReplyFault::StallReport(_) | ReplyFault::None | ReplyFault::StallRegister(_)
+                ) {
                     self.seen.victim.get_or_init(|| request.get_ref().worker_id.clone());
+                }
+                if let ReplyFault::StallRegister(delivery) = self.fault {
+                    let victim = self.seen.victim.get() == Some(&request.get_ref().worker_id);
+                    if victim && self.seen.lost_replies.fetch_add(1, Ordering::SeqCst) == 0 {
+                        if delivery == Delivery::AfterHead {
+                            self.head.clone().register_worker(request).await?;
+                        }
+                        return std::future::pending().await;
+                    }
                 }
                 self.head.clone().register_worker(request).await
             }
@@ -176,7 +192,10 @@ macro_rules! lossy_head {
                     && self.seen.pass_start.get() != Some(&task_id)
                 {
                     let stall = match self.fault {
-                        ReplyFault::None | ReplyFault::StallReport(_) | ReplyFault::StallFetch => {
+                        ReplyFault::None
+                        | ReplyFault::StallReport(_)
+                        | ReplyFault::StallFetch
+                        | ReplyFault::StallRegister(_) => {
                             return Ok(response);
                         }
                         ReplyFault::StallPoll => unreachable!("the victim never saw a lease"),
@@ -401,7 +420,10 @@ impl Cluster {
                 assert!(self.seen.heartbeats.load(Ordering::SeqCst) >= 2);
                 ("PollTask timed out", 1)
             }
-            ReplyFault::None | ReplyFault::StallReport(_) | ReplyFault::StallFetch => {
+            ReplyFault::None
+            | ReplyFault::StallReport(_)
+            | ReplyFault::StallFetch
+            | ReplyFault::StallRegister(_) => {
                 unreachable!("these tests run their own handlers")
             }
         };
