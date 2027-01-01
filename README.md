@@ -42,12 +42,13 @@ See the [architecture guide](docs/architecture.md) for runtime behavior and the
 limits behind scheduling and recovery guarantees. To follow a task across
 workers, [enable lifecycle tracing](docs/lifecycle-tracing.md).
 
-The [real-process benchmark harness](docs/benchmarks.md) measured median throughput of
-80.3 tasks/sec with default 100 ms polling and 800.4 tasks/sec with 10 ms polling
-on an Apple M1 (two workers, four slots each, concurrency 32, release build).
-In-flight task recovery after worker death took 9.90 seconds median with the default
-10-second heartbeat timeout. These are local tiny-task measurements; see the report
-for latency distributions, trial ranges, and reproduction commands.
+The [scheduler and worker recovery milestone](docs/milestones/scheduler-recovery.md)
+compares the January run with the [December benchmark](docs/benchmarks.md).
+On an Apple M1, two workers with four slots each handled a median of 80.4 tiny
+tasks/sec with default 100 ms polling and 799.4 tasks/sec with 10 ms polling
+(concurrency 32, release build). Recovery after worker death took a median of
+10.01 seconds with the default 10-second heartbeat timeout. The report includes
+one unusually slow trial and the results of three follow-up runs.
 
 ## LLM Serving
 
