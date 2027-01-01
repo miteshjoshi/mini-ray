@@ -55,7 +55,7 @@ wall-clock timestamps alone cannot establish ownership.
 | Start | `started`, `start_repeated`, `start_rejected` | `start_acknowledged`, `start_rejected`, `start_error`, `start_timeout` |
 | Fetch inputs | None | `fetch_timeout` names the input in `object_id`. |
 | Finish or fail | `completed`, `failure_reported`, `failed` | `report_completion` or `report_failure`, then `report_accepted`, `report_rejected`, `report_error` or `report_timeout` |
-| Lose ownership | `worker_expired` identifies the worker. `lease_expired` identifies each lost grant. Explicit removal emits `lease_released`. | An isolated worker can keep executing. |
+| Lose ownership | `worker_expired` identifies the worker. `lease_expired` identifies each lost grant. Explicit removal emits `lease_released`. | `unregister_timeout` identifies a worker that stopped waiting for cleanup. An isolated worker can keep executing. |
 | Retry | `retry_scheduled` identifies the old grant and `next_attempt`. Look for a new `leased` event with that attempt. | The replacement reports under its own grant. |
 | Reject a report | `completion_rejected`, `failure_rejected` or `output_rejected` | `report_rejected` indicates a failed precondition. A transport error leaves the outcome uncertain. |
 
@@ -75,6 +75,11 @@ head. The worker stays registered.
 
 A `poll_timeout` event has only a `worker_id`, because the worker never saw
 which tasks it was given. Match it to the head's `leased` events for that worker.
+
+An `unregister_timeout` event also identifies the worker by `worker_id`.
+Look for `lease_released` on the head if it processed the request, or
+`worker_expired` and `lease_expired` if heartbeat expiry released the work.
+The worker can return an earlier error even when cleanup timed out.
 
 For a rejection, `assignment_id` identifies the submitted grant. Look up
 its attempt on the matching `leased` event. The head includes its own

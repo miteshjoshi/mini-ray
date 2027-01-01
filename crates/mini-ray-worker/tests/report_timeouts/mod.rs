@@ -8,7 +8,12 @@ enum Report {
 
 async fn exercise(report: Report, delivery: Delivery) {
     let block_unregister = delivery == Delivery::BeforeHead;
-    let mut cluster = Cluster::start(ReplyFault::StallReport(delivery), block_unregister).await;
+    let unregister = if block_unregister {
+        Unregister::Reject
+    } else {
+        Unregister::Forward
+    };
+    let mut cluster = Cluster::start(ReplyFault::StallReport(delivery), unregister).await;
     let (retry_id, retryable) = cluster.submit(1).await;
     let (zero_id, zero) = cluster.submit(0).await;
     let rpc = match report {
@@ -134,7 +139,10 @@ async fn cli_deadline_applies_to_actor_reports() {
 
     let cluster = timeout(
         LIMIT,
-        Cluster::start(ReplyFault::StallReport(Delivery::AfterHead), false),
+        Cluster::start(
+            ReplyFault::StallReport(Delivery::AfterHead),
+            Unregister::Forward,
+        ),
     )
     .await
     .unwrap();

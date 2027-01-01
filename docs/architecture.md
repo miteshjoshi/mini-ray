@@ -64,14 +64,30 @@ On timeout the worker records a transport error and sends no further report
 for that assignment. The head may already have stored the output or applied
 the failure. After the batch finishes, `Worker::run` stops heartbeats and
 attempts to unregister. Unregister or heartbeat expiry recovers outstanding
-leases. An accepted report keeps its effect. Other handlers in the batch
-and unregister itself can still delay worker shutdown.
+leases. An accepted report keeps its effect.
 
 A poll, start or report timeout also **loses the state of every actor on
 that worker**, because the worker exits. Actors with restart budget left are
 rebuilt from their constructor inputs. Actors without it fail permanently,
 even if the head had accepted the call whose reply was lost. Raise these limits
 for workers whose actors are expensive to rebuild, such as model replicas.
+
+### Worker shutdown
+
+Once cleanup begins, `Worker::run` stops heartbeats and calls
+`Worker::unregister` once. The `UnregisterWorker` RPC has a **5-second**
+default limit. Set `WorkerConfig::unregister_timeout` or pass a positive
+value to `--unregister-timeout-ms`. This limit also applies to direct
+`Worker::unregister` calls. Work already in progress can delay the start
+of cleanup, so the limit covers only the unregister RPC.
+
+If the deadline expires, the worker logs `unregister_timeout`. Direct
+callers and workers shutting down on Ctrl+C receive a transport error.
+If an earlier error caused shutdown, `Worker::run` returns that original
+error. The head may already have released the leases. If it never received
+the request, it recovers them through heartbeat expiry.
+
+### Retry behavior
 
 Failed tasks retry until `max_retries` is exhausted. A terminal failure propagates to pending consumers of a missing output and to later consumers while the failure record exists. Supplying the object explicitly allows new consumers to use it. Already failed tasks stay terminal. Worker expiry can trigger retries even if a disconnected handler is still running, so external side effects can occur more than once.
 

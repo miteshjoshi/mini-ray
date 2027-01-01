@@ -35,6 +35,8 @@ pub struct WorkerConfig {
     pub input_fetch_timeout: Duration,
     /// Maximum wait for one CompleteTask or FailTask reply, including upload time.
     pub task_report_timeout: Duration,
+    /// Maximum wait for the UnregisterWorker RPC once cleanup begins.
+    pub unregister_timeout: Duration,
     pub pressure_path: PathBuf,
 }
 
@@ -51,6 +53,7 @@ impl WorkerConfig {
             start_task_timeout: Duration::from_secs(5),
             input_fetch_timeout: Duration::from_secs(5),
             task_report_timeout: Duration::from_secs(5),
+            unregister_timeout: Duration::from_secs(5),
             pressure_path: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         }
     }
@@ -186,13 +189,24 @@ impl Worker {
     }
 
     pub async fn unregister(&mut self) -> Result<()> {
-        self.client
-            .unregister_worker(UnregisterWorkerRequest {
-                worker_id: self.worker_id.to_string(),
-            })
-            .await
-            .map_err(status_error)?;
-        Ok(())
+        let request = UnregisterWorkerRequest {
+            worker_id: self.worker_id.to_string(),
+        };
+        let deadline = self.config.unregister_timeout;
+        let rpc = self.client.unregister_worker(request);
+        let Ok(reply) = tokio::time::timeout(deadline, rpc).await else {
+            // The head may already have removed us. Otherwise it will expire
+            // the registration once heartbeats stop.
+            tracing::info!(
+                target: "mini_ray::lifecycle", source = "worker", event = "unregister_timeout",
+                worker_id = %self.worker_id,
+            );
+            return Err(MiniRayError::Transport(format!(
+                "UnregisterWorker timed out after {deadline:?} for worker {}",
+                self.worker_id
+            )));
+        };
+        reply.map(|_| ()).map_err(status_error)
     }
 
     pub async fn poll_and_execute_once(&mut self) -> Result<usize> {
