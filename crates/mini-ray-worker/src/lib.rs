@@ -31,6 +31,8 @@ pub struct WorkerConfig {
     pub poll_task_timeout: Duration,
     /// Maximum wait for one StartTask acknowledgement. Does not limit handler runtime.
     pub start_task_timeout: Duration,
+    /// Maximum wait for one input fetch (a GetObject reply), including download time.
+    pub input_fetch_timeout: Duration,
     /// Maximum wait for one CompleteTask or FailTask reply, including upload time.
     pub task_report_timeout: Duration,
     pub pressure_path: PathBuf,
@@ -47,6 +49,7 @@ impl WorkerConfig {
             heartbeat_interval: Duration::from_secs(1),
             poll_task_timeout: Duration::from_secs(5),
             start_task_timeout: Duration::from_secs(5),
+            input_fetch_timeout: Duration::from_secs(5),
             task_report_timeout: Duration::from_secs(5),
             pressure_path: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         }
@@ -274,6 +277,7 @@ impl Worker {
                     self.client.clone(),
                     lease,
                     running_tasks,
+                    self.config.input_fetch_timeout,
                     self.config.task_report_timeout,
                 )));
             } else {
@@ -355,9 +359,11 @@ impl Worker {
     }
 
     async fn fetch_actor_args_and_execute(&mut self, lease: &TaskLease) -> Result<TaskExecution> {
-        let args = fetch_objects(&mut self.client, &lease.dependencies).await?;
+        let (id, limit) = (self.worker_id, self.config.input_fetch_timeout);
+        let client = &mut self.client;
+        let args = fetch_objects(id, client, lease, &lease.dependencies, limit).await?;
         let constructor_args =
-            fetch_objects(&mut self.client, &lease.constructor_dependencies).await?;
+            fetch_objects(id, client, lease, &lease.constructor_dependencies, limit).await?;
         execute_actor_lease(
             &self.actor_registry,
             &mut self.actor_instances,
@@ -384,10 +390,13 @@ async fn execute_remote_stateless_lease(
     mut client: HeadClient<Channel>,
     lease: TaskLease,
     running_tasks: Arc<AtomicU32>,
+    fetch_timeout: Duration,
     report_timeout: Duration,
 ) -> Result<()> {
     let _running = RunningTaskGuard::new(running_tasks);
-    let result = fetch_stateless_args_and_execute(registry, &mut client, &lease).await;
+    let result =
+        fetch_stateless_args_and_execute(worker_id, registry, &mut client, &lease, fetch_timeout)
+            .await;
     report_execution(worker_id, &mut client, &lease, result, report_timeout).await
 }
 
@@ -461,11 +470,13 @@ impl Drop for RunningTaskGuard {
 }
 
 async fn fetch_stateless_args_and_execute(
+    worker_id: WorkerId,
     registry: TaskRegistry,
     client: &mut HeadClient<Channel>,
     lease: &TaskLease,
+    fetch_timeout: Duration,
 ) -> Result<TaskExecution> {
-    let args = fetch_objects(client, &lease.dependencies).await?;
+    let args = fetch_objects(worker_id, client, lease, &lease.dependencies, fetch_timeout).await?;
     let lease = lease.clone();
     tokio::task::spawn_blocking(move || execute_lease(&registry, &lease, args))
         .await
@@ -615,19 +626,33 @@ pub fn execute_actor_lease(
 }
 
 async fn fetch_objects(
+    worker_id: WorkerId,
     client: &mut HeadClient<Channel>,
+    lease: &TaskLease,
     object_ids: &[String],
+    deadline: Duration,
 ) -> Result<Vec<Vec<u8>>> {
     let mut data = Vec::with_capacity(object_ids.len());
     for object_id in object_ids {
-        let response = client
-            .get_object(GetObjectRequest {
-                object_id: object_id.clone(),
-            })
-            .await
-            .map_err(status_error)?
-            .into_inner();
-        data.push(response.data);
+        let request = GetObjectRequest {
+            object_id: object_id.clone(),
+        };
+        let Ok(reply) = tokio::time::timeout(deadline, client.get_object(request)).await else {
+            // The handler has not run and the head knows who holds the lease, so
+            // the caller reports an ordinary failure and the worker keeps serving.
+            tracing::info!(
+                target: "mini_ray::lifecycle", source = "worker", event = "fetch_timeout",
+                worker_id = %worker_id, task_id = %lease.task_id,
+                assignment_id = lease.assignment_id, attempt = lease.attempt,
+                actor_id = (!lease.actor_id.is_empty()).then_some(lease.actor_id.as_str()),
+                actor_sequence = lease.actor_sequence, object_id = %object_id,
+            );
+            return Err(MiniRayError::Transport(format!(
+                "GetObject timed out after {deadline:?} for input {object_id} of task {} (assignment {})",
+                lease.task_id, lease.assignment_id
+            )));
+        };
+        data.push(reply.map_err(status_error)?.into_inner().data);
     }
     Ok(data)
 }

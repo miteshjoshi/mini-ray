@@ -2,6 +2,8 @@
 //! it owns the task, so it must not run the handler. A stalled `PollTask` reply
 //! hides leases from the worker in the same way.
 //! Reports can stall either before or after the head applies their effects.
+//! A stalled input fetch fails only its own task, because no handler has run.
+mod fetch_timeouts;
 mod report_timeouts;
 
 use mini_ray_client::Client;
@@ -35,6 +37,8 @@ enum ReplyFault {
     StallStart,
     StallPoll,
     StallReport(Delivery),
+    /// Stall the first `GetObject` for `Observed::stalled_object`.
+    StallFetch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +55,7 @@ struct Observed {
     reports: Mutex<Vec<(&'static str, String)>>,
     lost_replies: AtomicUsize,
     stalled_task: OnceLock<String>,
+    stalled_object: OnceLock<String>,
     heartbeats: AtomicUsize,
     unregistered: Mutex<Vec<String>>,
     lost_unregisters: AtomicUsize,
@@ -104,6 +109,18 @@ macro_rules! lossy_head {
                 }
             )*
 
+            async fn get_object(
+                &self,
+                request: Request<GetObjectRequest>,
+            ) -> Result<Response<GetObjectResponse>, Status> {
+                if self.seen.stalled_object.get() == Some(&request.get_ref().object_id)
+                    && self.seen.lost_replies.fetch_add(1, Ordering::SeqCst) == 0
+                {
+                    std::future::pending::<()>().await;
+                }
+                self.head.clone().get_object(request).await
+            }
+
             async fn register_worker(
                 &self,
                 request: Request<RegisterWorkerRequest>,
@@ -149,7 +166,9 @@ macro_rules! lossy_head {
                     && self.seen.pass_start.get() != Some(&task_id)
                 {
                     let stall = match self.fault {
-                        ReplyFault::StallReport(_) => return Ok(response),
+                        ReplyFault::StallReport(_) | ReplyFault::StallFetch => {
+                            return Ok(response);
+                        }
                         ReplyFault::StallPoll => unreachable!("the victim never saw a lease"),
                         ReplyFault::Unavailable => false,
                         ReplyFault::StallStart => true,
@@ -228,7 +247,6 @@ macro_rules! lossy_head {
 
 lossy_head!(
     put_object(PutObjectRequest) -> PutObjectResponse,
-    get_object(GetObjectRequest) -> GetObjectResponse,
     submit_task(SubmitTaskRequest) -> SubmitTaskResponse,
     create_actor(CreateActorRequest) -> CreateActorResponse,
     submit_actor_task(SubmitActorTaskRequest) -> SubmitActorTaskResponse,
@@ -261,24 +279,35 @@ struct Cluster {
 }
 
 impl Cluster {
+    /// `serve` binds the address itself, so another test can take the port between
+    /// our probe and its bind. Retry on a new port when that happens.
+    async fn start_head() -> (String, HeadClient<Channel>, JoinSet<()>) {
+        for _ in 0..10 {
+            let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = probe.local_addr().unwrap();
+            drop(probe);
+            let mut servers = JoinSet::new();
+            servers.spawn(async move { mini_ray_head::serve(addr).await.unwrap() });
+            let url = format!("http://{addr}");
+            loop {
+                let rpc = HeadClient::connect(url.clone()).await;
+                // Check our head first. A successful connection may have reached
+                // the server that took the port.
+                if let Some(exit) = servers.try_join_next() {
+                    eprintln!("head exited before startup, retrying: {exit:?}");
+                    break;
+                }
+                if let Ok(rpc) = rpc {
+                    return (url, rpc, servers);
+                }
+                sleep(Duration::from_millis(20)).await;
+            }
+        }
+        panic!("head failed to start on 10 different ports");
+    }
+
     async fn start(fault: ReplyFault, drop_unregister: bool) -> Self {
-        let addr = TcpListener::bind("127.0.0.1:0")
-            .await
-            .unwrap()
-            .local_addr()
-            .unwrap();
-        let mut servers = JoinSet::new();
-        servers.spawn(async move { mini_ray_head::serve(addr).await.unwrap() });
-        let head_url = format!("http://{addr}");
-        let rpc = loop {
-            if let Ok(rpc) = HeadClient::connect(head_url.clone()).await {
-                break rpc;
-            }
-            if let Some(exit) = servers.try_join_next() {
-                panic!("head exited before startup: {exit:?}");
-            }
-            sleep(Duration::from_millis(20)).await;
-        };
+        let (head_url, rpc, mut servers) = Self::start_head().await;
         let seen = Arc::new(Observed::default());
         let service = LossyHead {
             head: rpc.clone(),
@@ -347,7 +376,9 @@ impl Cluster {
                 assert!(self.seen.heartbeats.load(Ordering::SeqCst) >= 2);
                 ("PollTask timed out", 1)
             }
-            ReplyFault::StallReport(_) => unreachable!("report tests run their own handlers"),
+            ReplyFault::StallReport(_) | ReplyFault::StallFetch => {
+                unreachable!("these tests run their own handlers")
+            }
         };
         assert!(
             matches!(&error, MiniRayError::Transport(s) if s.contains(message)),

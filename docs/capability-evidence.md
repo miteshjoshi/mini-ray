@@ -184,7 +184,32 @@ also passed in three concurrent runs. Reproduce the [deadline checks](architectu
   transport error. The client still read 13.
 
 The proxy isolates the report RPC while heartbeats can reach the head.
-These checks do not bound input fetches, handler execution or unregister.
+These checks do not bound handler execution or unregister.
+
+### Stalled input fetches
+
+On 2027-01-01, a probe on `f547aeb` stalled one worker's `GetObject` request.
+The worker kept sending heartbeats for the full 25 seconds and never ran the
+handler. A healthy worker that joined after three seconds never received
+the task.
+
+The [fetch tests](../crates/mini-ray-worker/tests/fetch_timeouts/mod.rs) stall the
+first fetch of one input. All 183 workspace tests passed locally after the fix.
+Reproduce the four cases with
+`cargo test --locked -p mini-ray-worker --test lost_start_ack fetch_timeouts`.
+
+- **Zero retries**, at the default limit: the task failed with the fetch
+  error. Another task in the same batch completed, and the same worker then
+  ran a new task using the input that had stalled.
+- **One retry**, with a one-second limit: attempt 1 ran on the same worker under
+  a new assignment. The handler ran once.
+- **Actor argument**: the call failed without running. The next call
+  returned 18 from a counter at 13, so the actor kept its state. The actor had no
+  restart budget.
+- **Actor constructor input**, in a separate worker process with
+  `--input-fetch-timeout-ms 1000`: the retry built the actor and returned
+  13. The worker traced `fetch_timeout` with the actor and object IDs and
+  kept running.
 
 ## Recording an unexpected result
 
