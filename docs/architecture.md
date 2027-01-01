@@ -44,6 +44,14 @@ return them. `Worker::run` therefore stops heartbeats and attempts to
 unregister, as it does after a start timeout. A head that takes longer than
 the limit to answer also makes a healthy worker exit.
 
+Each input fetch (`GetObject`) has a **5-second** limit, set through
+`WorkerConfig::input_fetch_timeout` or `--input-fetch-timeout-ms`. It covers
+the request and the download, and applies to each input separately, including
+actor constructor inputs. On timeout the worker skips the handler and reports
+the task as failed, which uses one retry. The same worker can receive the
+retry. Unlike the other timeouts, this one does not make the worker exit,
+so its other tasks and its actors continue.
+
 A completion or failure must match the running worker, task and assignment. The head also checks the declared output ID before storing any bytes. Once a report succeeds, the head rejects duplicates and stale reports with `FAILED_PRECONDITION`. They cannot replace output bytes, consume another retry or release dependencies again. Upgrade the head and workers together because older workers omit this handshake.
 
 Each `CompleteTask` or `FailTask` RPC has a **5-second** deadline by default,
@@ -58,6 +66,12 @@ the failure. After the batch finishes, `Worker::run` stops heartbeats and
 attempts to unregister. Unregister or heartbeat expiry recovers outstanding
 leases. An accepted report keeps its effect. Other handlers in the batch
 and unregister itself can still delay worker shutdown.
+
+A poll, start or report timeout also **loses the state of every actor on
+that worker**, because the worker exits. Actors with restart budget left are
+rebuilt from their constructor inputs. Actors without it fail permanently,
+even if the head had accepted the call whose reply was lost. Raise these limits
+for workers whose actors are expensive to rebuild, such as model replicas.
 
 Failed tasks retry until `max_retries` is exhausted. A terminal failure propagates to pending consumers of a missing output and to later consumers while the failure record exists. Supplying the object explicitly allows new consumers to use it. Already failed tasks stay terminal. Worker expiry can trigger retries even if a disconnected handler is still running, so external side effects can occur more than once.
 
