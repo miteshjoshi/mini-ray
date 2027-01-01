@@ -72,6 +72,20 @@ rebuilt from their constructor inputs. Actors without it fail permanently,
 even if the head had accepted the call whose reply was lost. Raise these limits
 for workers whose actors are expensive to rebuild, such as model replicas.
 
+### Worker registration
+
+A worker registers once before it starts heartbeats or polling. The
+`RegisterWorker` RPC has a **5-second** default limit, set through
+`WorkerConfig::register_timeout` or `--register-timeout-ms`. On timeout the
+worker logs `register_timeout` and `Worker::run` returns a transport error.
+It does not retry or unregister. If the head did register the worker,
+the entry holds no leases and expires after the heartbeat timeout.
+
+A head that accepts connections but takes longer than the limit to answer
+makes a starting worker exit. Raise the limit or restart the worker in that
+case. Callers using `Worker::register` directly can call it again with the
+same worker.
+
 ### Worker shutdown
 
 Once cleanup begins, `Worker::run` stops heartbeats and calls

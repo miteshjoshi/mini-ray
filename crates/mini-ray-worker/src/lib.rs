@@ -27,6 +27,8 @@ pub struct WorkerConfig {
     pub poll_capacity: u32,
     pub poll_interval: Duration,
     pub heartbeat_interval: Duration,
+    /// Maximum wait for the RegisterWorker reply.
+    pub register_timeout: Duration,
     /// Maximum wait for one PollTask reply. The head may already have leased tasks.
     pub poll_task_timeout: Duration,
     /// Maximum wait for one StartTask acknowledgement. Does not limit handler runtime.
@@ -49,6 +51,7 @@ impl WorkerConfig {
             poll_capacity: slots,
             poll_interval: Duration::from_millis(100),
             heartbeat_interval: Duration::from_secs(1),
+            register_timeout: Duration::from_secs(5),
             poll_task_timeout: Duration::from_secs(5),
             start_task_timeout: Duration::from_secs(5),
             input_fetch_timeout: Duration::from_secs(5),
@@ -164,14 +167,25 @@ impl Worker {
     }
 
     pub async fn register(&mut self) -> Result<()> {
-        self.client
-            .register_worker(RegisterWorkerRequest {
-                worker_id: self.worker_id.to_string(),
-                slots: self.config.slots,
-            })
-            .await
-            .map_err(status_error)?;
-        Ok(())
+        let request = RegisterWorkerRequest {
+            worker_id: self.worker_id.to_string(),
+            slots: self.config.slots,
+        };
+        let deadline = self.config.register_timeout;
+        let rpc = self.client.register_worker(request);
+        let Ok(reply) = tokio::time::timeout(deadline, rpc).await else {
+            // The head may have registered us, but only a poll grants leases.
+            // Without heartbeats it expires the empty registration.
+            tracing::info!(
+                target: "mini_ray::lifecycle", source = "worker", event = "register_timeout",
+                worker_id = %self.worker_id,
+            );
+            return Err(MiniRayError::Transport(format!(
+                "RegisterWorker timed out after {deadline:?} for worker {}",
+                self.worker_id
+            )));
+        };
+        reply.map(|_| ()).map_err(status_error)
     }
 
     pub async fn heartbeat(&mut self) -> Result<()> {
