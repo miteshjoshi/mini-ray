@@ -31,6 +31,8 @@ pub struct WorkerConfig {
     pub poll_task_timeout: Duration,
     /// Maximum wait for one StartTask acknowledgement. Does not limit handler runtime.
     pub start_task_timeout: Duration,
+    /// Maximum wait for one CompleteTask or FailTask reply, including upload time.
+    pub task_report_timeout: Duration,
     pub pressure_path: PathBuf,
 }
 
@@ -45,6 +47,7 @@ impl WorkerConfig {
             heartbeat_interval: Duration::from_secs(1),
             poll_task_timeout: Duration::from_secs(5),
             start_task_timeout: Duration::from_secs(5),
+            task_report_timeout: Duration::from_secs(5),
             pressure_path: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         }
     }
@@ -271,6 +274,7 @@ impl Worker {
                     self.client.clone(),
                     lease,
                     running_tasks,
+                    self.config.task_report_timeout,
                 )));
             } else {
                 let _running = RunningTaskGuard::new(self.running_tasks.clone());
@@ -340,7 +344,14 @@ impl Worker {
 
     async fn execute_remote_actor_lease(&mut self, lease: TaskLease) -> Result<()> {
         let result = self.fetch_actor_args_and_execute(&lease).await;
-        report_execution(self.worker_id, &mut self.client, &lease, result).await
+        report_execution(
+            self.worker_id,
+            &mut self.client,
+            &lease,
+            result,
+            self.config.task_report_timeout,
+        )
+        .await
     }
 
     async fn fetch_actor_args_and_execute(&mut self, lease: &TaskLease) -> Result<TaskExecution> {
@@ -373,10 +384,11 @@ async fn execute_remote_stateless_lease(
     mut client: HeadClient<Channel>,
     lease: TaskLease,
     running_tasks: Arc<AtomicU32>,
+    report_timeout: Duration,
 ) -> Result<()> {
     let _running = RunningTaskGuard::new(running_tasks);
     let result = fetch_stateless_args_and_execute(registry, &mut client, &lease).await;
-    report_execution(worker_id, &mut client, &lease, result).await
+    report_execution(worker_id, &mut client, &lease, result, report_timeout).await
 }
 
 async fn run_heartbeat_loop(
@@ -466,8 +478,39 @@ async fn report_execution(
     client: &mut HeadClient<Channel>,
     lease: &TaskLease,
     result: Result<TaskExecution>,
+    deadline: Duration,
 ) -> Result<()> {
-    let response = match result {
+    let rpc = if result.is_ok() {
+        "CompleteTask"
+    } else {
+        "FailTask"
+    };
+    let report = send_report(worker_id, client, lease, result);
+    let Ok(response) = tokio::time::timeout(deadline, report).await else {
+        // The head may already have committed the report. Worker removal
+        // recovers outstanding leases, so never send a second outcome here.
+        trace_lease("report_timeout", worker_id, lease);
+        return Err(MiniRayError::Transport(format!(
+            "{rpc} timed out after {deadline:?} for task {} (assignment {})",
+            lease.task_id, lease.assignment_id
+        )));
+    };
+    let event = match &response {
+        Ok(_) => "report_accepted",
+        Err(status) if status.code() == tonic::Code::FailedPrecondition => "report_rejected",
+        Err(_) => "report_error",
+    };
+    trace_lease(event, worker_id, lease);
+    response.map_err(status_error)
+}
+
+async fn send_report(
+    worker_id: WorkerId,
+    client: &mut HeadClient<Channel>,
+    lease: &TaskLease,
+    result: Result<TaskExecution>,
+) -> std::result::Result<(), tonic::Status> {
+    match result {
         Ok(execution) => {
             trace_lease("report_completion", worker_id, lease);
             client
@@ -493,14 +536,7 @@ async fn report_execution(
                 .await
                 .map(|_| ())
         }
-    };
-    let event = match &response {
-        Ok(_) => "report_accepted",
-        Err(status) if status.code() == tonic::Code::FailedPrecondition => "report_rejected",
-        Err(_) => "report_error",
-    };
-    trace_lease(event, worker_id, lease);
-    response.map_err(status_error)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

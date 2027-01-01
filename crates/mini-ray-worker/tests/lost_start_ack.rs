@@ -1,6 +1,9 @@
 //! Lose or stall the reply to an accepted `StartTask`. The worker cannot tell whether
 //! it owns the task, so it must not run the handler. A stalled `PollTask` reply
 //! hides leases from the worker in the same way.
+//! Reports can stall either before or after the head applies their effects.
+mod report_timeouts;
+
 use mini_ray_client::Client;
 use mini_ray_core::{MiniRayError, ObjectId, ObjectRef};
 use mini_ray_proto::miniray::v1::{
@@ -31,6 +34,13 @@ enum ReplyFault {
     Unavailable,
     StallStart,
     StallPoll,
+    StallReport(Delivery),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Delivery {
+    BeforeHead,
+    AfterHead,
 }
 
 #[derive(Default)]
@@ -38,12 +48,13 @@ struct Observed {
     victim: OnceLock<String>,
     pass_start: OnceLock<String>,
     leases: Mutex<Vec<(String, TaskLease)>>,
+    reports: Mutex<Vec<(&'static str, String)>>,
     lost_replies: AtomicUsize,
     stalled_task: OnceLock<String>,
     heartbeats: AtomicUsize,
     unregistered: Mutex<Vec<String>>,
     lost_unregisters: AtomicUsize,
-    first_start: Notify,
+    fault_reached: Notify,
     heartbeat_ack: Notify,
     draining: Notify,
 }
@@ -57,6 +68,32 @@ struct LossyHead {
     seen: Arc<Observed>,
 }
 
+impl LossyHead {
+    async fn report<T>(
+        &self,
+        rpc: &'static str,
+        worker: String,
+        task: String,
+        send: impl std::future::Future<Output = Result<Response<T>, Status>>,
+    ) -> Result<Response<T>, Status> {
+        let ReplyFault::StallReport(delivery) = self.fault else {
+            return send.await;
+        };
+        if self.seen.victim.get() != Some(&worker) {
+            return send.await;
+        }
+        self.seen.reports.lock().unwrap().push((rpc, task));
+        // BeforeHead leaves the upstream future unpolled. AfterHead requires
+        // a successful response before we withhold the reply from the worker.
+        if delivery == Delivery::AfterHead {
+            send.await?;
+        }
+        self.seen.lost_replies.fetch_add(1, Ordering::SeqCst);
+        self.seen.fault_reached.notify_one();
+        std::future::pending().await
+    }
+}
+
 macro_rules! lossy_head {
     ($($method:ident($req:ident) -> $res:ident),* $(,)?) => {
         #[tonic::async_trait]
@@ -66,6 +103,17 @@ macro_rules! lossy_head {
                     self.head.clone().$method(request).await
                 }
             )*
+
+            async fn register_worker(
+                &self,
+                request: Request<RegisterWorkerRequest>,
+            ) -> Result<Response<RegisterWorkerResponse>, Status> {
+                // The CLI worker generates its own ID. Target only the first registrant.
+                if matches!(self.fault, ReplyFault::StallReport(_)) {
+                    self.seen.victim.get_or_init(|| request.get_ref().worker_id.clone());
+                }
+                self.head.clone().register_worker(request).await
+            }
 
             async fn poll_task(
                 &self,
@@ -84,7 +132,7 @@ macro_rules! lossy_head {
                     && !response.get_ref().tasks.is_empty()
                 {
                     self.seen.lost_replies.fetch_add(1, Ordering::SeqCst);
-                    self.seen.first_start.notify_one();
+                    self.seen.fault_reached.notify_one();
                     std::future::pending::<()>().await;
                 }
                 Ok(response)
@@ -100,22 +148,41 @@ macro_rules! lossy_head {
                 if lossy && response.get_ref().accepted
                     && self.seen.pass_start.get() != Some(&task_id)
                 {
+                    let stall = match self.fault {
+                        ReplyFault::StallReport(_) => return Ok(response),
+                        ReplyFault::StallPoll => unreachable!("the victim never saw a lease"),
+                        ReplyFault::Unavailable => false,
+                        ReplyFault::StallStart => true,
+                    };
                     if self.seen.lost_replies.fetch_add(1, Ordering::SeqCst) == 0 {
-                        self.seen.first_start.notify_one();
+                        self.seen.fault_reached.notify_one();
                         self.seen.heartbeat_ack.notified().await;
                     }
-                    return match self.fault {
-                        ReplyFault::Unavailable => {
-                            Err(Status::unavailable("lost start acknowledgement"))
-                        }
-                        ReplyFault::StallStart => {
-                            self.seen.stalled_task.set(task_id).unwrap();
-                            std::future::pending().await
-                        }
-                        ReplyFault::StallPoll => unreachable!("the victim never saw a lease"),
-                    };
+                    if stall {
+                        self.seen.stalled_task.set(task_id).unwrap();
+                        return std::future::pending().await;
+                    }
+                    return Err(Status::unavailable("lost start acknowledgement"));
                 }
                 Ok(response)
+            }
+
+            async fn complete_task(
+                &self,
+                request: Request<CompleteTaskRequest>,
+            ) -> Result<Response<CompleteTaskResponse>, Status> {
+                let report = request.get_ref();
+                self.report("CompleteTask", report.worker_id.clone(), report.task_id.clone(),
+                    self.head.clone().complete_task(request)).await
+            }
+
+            async fn fail_task(
+                &self,
+                request: Request<FailTaskRequest>,
+            ) -> Result<Response<FailTaskResponse>, Status> {
+                let report = request.get_ref();
+                self.report("FailTask", report.worker_id.clone(), report.task_id.clone(),
+                    self.head.clone().fail_task(request)).await
             }
 
             async fn heartbeat(
@@ -126,7 +193,7 @@ macro_rules! lossy_head {
                 // Inject the start fault only after a real heartbeat.
                 let victim = self.seen.victim.get() == Some(&request.get_ref().worker_id);
                 if victim && self.seen.lost_replies.load(Ordering::SeqCst) == 0 {
-                    self.seen.first_start.notified().await;
+                    self.seen.fault_reached.notified().await;
                 }
                 let draining = request.get_ref().running == 1 && request.get_ref().queued == 0;
                 let response = self.head.clone().heartbeat(request).await?;
@@ -160,14 +227,11 @@ macro_rules! lossy_head {
 }
 
 lossy_head!(
-    register_worker(RegisterWorkerRequest) -> RegisterWorkerResponse,
     put_object(PutObjectRequest) -> PutObjectResponse,
     get_object(GetObjectRequest) -> GetObjectResponse,
     submit_task(SubmitTaskRequest) -> SubmitTaskResponse,
     create_actor(CreateActorRequest) -> CreateActorResponse,
     submit_actor_task(SubmitActorTaskRequest) -> SubmitActorTaskResponse,
-    complete_task(CompleteTaskRequest) -> CompleteTaskResponse,
-    fail_task(FailTaskRequest) -> FailTaskResponse,
     list_replicas(ListReplicasRequest) -> ListReplicasResponse,
 );
 
@@ -283,6 +347,7 @@ impl Cluster {
                 assert!(self.seen.heartbeats.load(Ordering::SeqCst) >= 2);
                 ("PollTask timed out", 1)
             }
+            ReplyFault::StallReport(_) => unreachable!("report tests run their own handlers"),
         };
         assert!(
             matches!(&error, MiniRayError::Transport(s) if s.contains(message)),

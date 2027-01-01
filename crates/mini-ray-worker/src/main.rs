@@ -22,6 +22,9 @@ struct Args {
     /// Maximum wait for a StartTask acknowledgement in milliseconds (default 5000).
     #[arg(long)]
     start_task_timeout_ms: Option<std::num::NonZeroU64>,
+    /// Maximum wait for each CompleteTask or FailTask RPC in milliseconds (default 5000).
+    #[arg(long)]
+    task_report_timeout_ms: Option<std::num::NonZeroU64>,
     /// Host `LlmReplica` actors using this replica script (for example
     /// python/mini_ray_worker/replica_worker.py).
     #[arg(long)]
@@ -121,6 +124,9 @@ async fn main() -> Result<()> {
     }
     if let Some(ms) = args.start_task_timeout_ms {
         config.start_task_timeout = std::time::Duration::from_millis(ms.get());
+    }
+    if let Some(ms) = args.task_report_timeout_ms {
+        config.task_report_timeout = std::time::Duration::from_millis(ms.get());
     }
     let worker = Worker::connect_with_actors(config, registry, actor_registry)
         .await?
