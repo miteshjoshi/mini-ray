@@ -1,0 +1,479 @@
+{
+  "recorded_local_date": "2027-01-01",
+  "profiles": {
+    "default-poll": {
+      "config": {
+        "concurrency": 32,
+        "output": "benchmark-results/2027-01-01-default-poll",
+        "poll_ms": 100,
+        "recovery_trials": 3,
+        "repetitions": 3,
+        "result_poll_ms": 1,
+        "slots": 4,
+        "tasks": 500,
+        "timeout_s": 30,
+        "warmup": 100,
+        "workers": 2
+      },
+      "machine": {
+        "arch": "aarch64",
+        "available_parallelism": 8,
+        "binary_sha256": "a00389e2aad47d63bde4954f6627d195142e209d2499b2bbe960349ead4fe8fe",
+        "child_tokio_threads": 2,
+        "cpu": "Apple M1",
+        "git_commit": "39272ab16cc796ceb37fcd723dc51c4390bf4244",
+        "git_dirty": false,
+        "head_heartbeat_timeout_ms": 10000,
+        "head_liveness_interval_ms": 1000,
+        "kernel": "Darwin 25.0.0",
+        "memory_bytes": "8589934592",
+        "os": "macos",
+        "release_build": true,
+        "rustc": "rustc 1.78.0 (9b00956e5 2024-04-29)\nbinary: rustc\ncommit-hash: 9b00956e56009bab2aa15d7bff10916599e3d6d6\ncommit-date: 2024-04-29\nhost: aarch64-apple-darwin\nrelease: 1.78.0\nLLVM version: 18.1.2",
+        "started_unix_ns": 1798795339145491000,
+        "worker_heartbeat_interval_ms": 1000
+      },
+      "method": "Local separate processes, closed-loop clients, pre-established connections, nullary 42 task. Dispatch is client pre-submit to handler entry (same-host wall clock); end-to-end is monotonic to result observation. Recovery kills a confirmed in-flight worker and awaits the same output on a survivor.",
+      "recovery_trials": [
+        {
+          "confirmed_in_flight": true,
+          "kill_to_result_ms": 11102.350375,
+          "kill_to_retry_handler_ms": 11100.616,
+          "output_id": "86439829-c914-416b-8cad-e088ba47b872",
+          "scheduler_max_retries": 1,
+          "survivor_pid": 38755,
+          "victim_pid": 38649
+        },
+        {
+          "confirmed_in_flight": true,
+          "kill_to_result_ms": 10006.541791,
+          "kill_to_retry_handler_ms": 10003.367,
+          "output_id": "0f09d52c-f673-47e9-b5b2-33bc75f4443e",
+          "scheduler_max_retries": 1,
+          "survivor_pid": 39537,
+          "victim_pid": 39382
+        },
+        {
+          "confirmed_in_flight": true,
+          "kill_to_result_ms": 9897.811667,
+          "kill_to_retry_handler_ms": 9897.36,
+          "output_id": "b5cb5779-4b4d-44b1-aed4-2b356271c4cb",
+          "scheduler_max_retries": 1,
+          "survivor_pid": 40141,
+          "victim_pid": 40089
+        }
+      ],
+      "throughput_trials": [
+        {
+          "dispatch_ms": {
+            "max": 420.159,
+            "min": 3.527,
+            "p50": 397.99,
+            "p95": 402.807,
+            "p99": 414.701
+          },
+          "elapsed_s": 6.205124584,
+          "end_to_end_ms": {
+            "max": 421.91091600000004,
+            "min": 5.2230419999999995,
+            "p50": 399.843375,
+            "p95": 404.594125,
+            "p99": 416.272166
+          },
+          "submit_rpc_ms": {
+            "max": 4.199875,
+            "min": 0.1065,
+            "p50": 0.37295900000000004,
+            "p95": 1.7560419999999999,
+            "p99": 2.605417
+          },
+          "tasks": 500,
+          "tasks_per_second": 80.57855941994411,
+          "worker_completions": [
+            {
+              "pid": 35942,
+              "tasks": 248
+            },
+            {
+              "pid": 35961,
+              "tasks": 252
+            }
+          ],
+          "dispatch_over_1s": 0
+        },
+        {
+          "dispatch_ms": {
+            "max": 418.58,
+            "min": 18.54,
+            "p50": 397.839,
+            "p95": 405.754,
+            "p99": 409.437
+          },
+          "elapsed_s": 6.220570667,
+          "end_to_end_ms": {
+            "max": 421.681125,
+            "min": 19.177084,
+            "p50": 399.616209,
+            "p95": 408.169167,
+            "p99": 412.237625
+          },
+          "submit_rpc_ms": {
+            "max": 3.7126669999999997,
+            "min": 0.104792,
+            "p50": 0.360875,
+            "p95": 2.060417,
+            "p99": 3.070542
+          },
+          "tasks": 500,
+          "tasks_per_second": 80.37847759731913,
+          "worker_completions": [
+            {
+              "pid": 36769,
+              "tasks": 248
+            },
+            {
+              "pid": 36788,
+              "tasks": 252
+            }
+          ],
+          "dispatch_over_1s": 0
+        },
+        {
+          "dispatch_ms": {
+            "max": 2595.886,
+            "min": 12.095,
+            "p50": 397.87,
+            "p95": 2391.037,
+            "p99": 2514.314
+          },
+          "elapsed_s": 8.397215375,
+          "end_to_end_ms": {
+            "max": 2599.52525,
+            "min": 13.647041999999999,
+            "p50": 400.184916,
+            "p95": 2395.733291,
+            "p99": 2516.316708
+          },
+          "submit_rpc_ms": {
+            "max": 72.50175,
+            "min": 0.093667,
+            "p50": 0.367042,
+            "p95": 2.3093749999999997,
+            "p99": 7.225917
+          },
+          "tasks": 500,
+          "tasks_per_second": 59.54354838731286,
+          "worker_completions": [
+            {
+              "pid": 37607,
+              "tasks": 250
+            },
+            {
+              "pid": 37626,
+              "tasks": 250
+            }
+          ],
+          "dispatch_over_1s": 32
+        }
+      ]
+    },
+    "fast-poll": {
+      "config": {
+        "concurrency": 32,
+        "output": "benchmark-results/2027-01-01-fast-poll",
+        "poll_ms": 10,
+        "recovery_trials": 0,
+        "repetitions": 3,
+        "result_poll_ms": 1,
+        "slots": 4,
+        "tasks": 500,
+        "timeout_s": 30,
+        "warmup": 100,
+        "workers": 2
+      },
+      "machine": {
+        "arch": "aarch64",
+        "available_parallelism": 8,
+        "binary_sha256": "a00389e2aad47d63bde4954f6627d195142e209d2499b2bbe960349ead4fe8fe",
+        "child_tokio_threads": 2,
+        "cpu": "Apple M1",
+        "git_commit": "39272ab16cc796ceb37fcd723dc51c4390bf4244",
+        "git_dirty": false,
+        "head_heartbeat_timeout_ms": 10000,
+        "head_liveness_interval_ms": 1000,
+        "kernel": "Darwin 25.0.0",
+        "memory_bytes": "8589934592",
+        "os": "macos",
+        "release_build": true,
+        "rustc": "rustc 1.78.0 (9b00956e5 2024-04-29)\nbinary: rustc\ncommit-hash: 9b00956e56009bab2aa15d7bff10916599e3d6d6\ncommit-date: 2024-04-29\nhost: aarch64-apple-darwin\nrelease: 1.78.0\nLLVM version: 18.1.2",
+        "started_unix_ns": 1798795398916071000,
+        "worker_heartbeat_interval_ms": 1000
+      },
+      "method": "Local separate processes, closed-loop clients, pre-established connections, nullary 42 task. Dispatch is client pre-submit to handler entry (same-host wall clock); end-to-end is monotonic to result observation. Recovery kills a confirmed in-flight worker and awaits the same output on a survivor.",
+      "recovery_trials": [],
+      "throughput_trials": [
+        {
+          "dispatch_ms": {
+            "max": 44.524,
+            "min": 3.292,
+            "p50": 38.378,
+            "p95": 40.101,
+            "p99": 41.749
+          },
+          "elapsed_s": 0.625487209,
+          "end_to_end_ms": {
+            "max": 46.595958,
+            "min": 4.603208,
+            "p50": 39.919667,
+            "p95": 42.541375,
+            "p99": 43.483917
+          },
+          "submit_rpc_ms": {
+            "max": 1.00275,
+            "min": 0.113625,
+            "p50": 0.28404199999999996,
+            "p95": 0.678917,
+            "p99": 0.908541
+          },
+          "tasks": 500,
+          "tasks_per_second": 799.3768582404376,
+          "worker_completions": [
+            {
+              "pid": 40741,
+              "tasks": 252
+            },
+            {
+              "pid": 40761,
+              "tasks": 248
+            }
+          ],
+          "dispatch_over_1s": 0
+        },
+        {
+          "dispatch_ms": {
+            "max": 47.663,
+            "min": 6.936,
+            "p50": 38.263,
+            "p95": 40.438,
+            "p99": 44.633
+          },
+          "elapsed_s": 0.628622292,
+          "end_to_end_ms": {
+            "max": 51.195667,
+            "min": 7.736708,
+            "p50": 39.914542,
+            "p95": 42.7845,
+            "p99": 46.622084
+          },
+          "submit_rpc_ms": {
+            "max": 0.8959579999999999,
+            "min": 0.1285,
+            "p50": 0.29975,
+            "p95": 0.641833,
+            "p99": 0.845417
+          },
+          "tasks": 500,
+          "tasks_per_second": 795.3901832040026,
+          "worker_completions": [
+            {
+              "pid": 40846,
+              "tasks": 248
+            },
+            {
+              "pid": 40851,
+              "tasks": 252
+            }
+          ],
+          "dispatch_over_1s": 0
+        },
+        {
+          "dispatch_ms": {
+            "max": 45.48,
+            "min": 1.695,
+            "p50": 38.358,
+            "p95": 40.067,
+            "p99": 40.788
+          },
+          "elapsed_s": 0.623857958,
+          "end_to_end_ms": {
+            "max": 47.577,
+            "min": 4.210625,
+            "p50": 39.919792,
+            "p95": 42.068792,
+            "p99": 43.502084
+          },
+          "submit_rpc_ms": {
+            "max": 0.938917,
+            "min": 0.100833,
+            "p50": 0.284917,
+            "p95": 0.6432910000000001,
+            "p99": 0.843459
+          },
+          "tasks": 500,
+          "tasks_per_second": 801.464489774129,
+          "worker_completions": [
+            {
+              "pid": 40952,
+              "tasks": 252
+            },
+            {
+              "pid": 40953,
+              "tasks": 248
+            }
+          ],
+          "dispatch_over_1s": 0
+        }
+      ]
+    },
+    "default-repeat": {
+      "config": {
+        "concurrency": 32,
+        "output": "benchmark-results/2027-01-01-default-repeat",
+        "poll_ms": 100,
+        "recovery_trials": 0,
+        "repetitions": 3,
+        "result_poll_ms": 1,
+        "slots": 4,
+        "tasks": 500,
+        "timeout_s": 30,
+        "warmup": 100,
+        "workers": 2
+      },
+      "machine": {
+        "arch": "aarch64",
+        "available_parallelism": 8,
+        "binary_sha256": "a00389e2aad47d63bde4954f6627d195142e209d2499b2bbe960349ead4fe8fe",
+        "child_tokio_threads": 2,
+        "cpu": "Apple M1",
+        "git_commit": "39272ab16cc796ceb37fcd723dc51c4390bf4244",
+        "git_dirty": false,
+        "head_heartbeat_timeout_ms": 10000,
+        "head_liveness_interval_ms": 1000,
+        "kernel": "Darwin 25.0.0",
+        "memory_bytes": "8589934592",
+        "os": "macos",
+        "release_build": true,
+        "rustc": "rustc 1.78.0 (9b00956e5 2024-04-29)\nbinary: rustc\ncommit-hash: 9b00956e56009bab2aa15d7bff10916599e3d6d6\ncommit-date: 2024-04-29\nhost: aarch64-apple-darwin\nrelease: 1.78.0\nLLVM version: 18.1.2",
+        "started_unix_ns": 1798795407616430000,
+        "worker_heartbeat_interval_ms": 1000
+      },
+      "method": "Local separate processes, closed-loop clients, pre-established connections, nullary 42 task. Dispatch is client pre-submit to handler entry (same-host wall clock); end-to-end is monotonic to result observation. Recovery kills a confirmed in-flight worker and awaits the same output on a survivor.",
+      "recovery_trials": [],
+      "throughput_trials": [
+        {
+          "dispatch_ms": {
+            "max": 451.992,
+            "min": 14.575,
+            "p50": 397.949,
+            "p95": 401.417,
+            "p99": 446.746
+          },
+          "elapsed_s": 6.203069041,
+          "end_to_end_ms": {
+            "max": 454.3555,
+            "min": 24.849916,
+            "p50": 399.801667,
+            "p95": 404.61645899999996,
+            "p99": 449.195667
+          },
+          "submit_rpc_ms": {
+            "max": 10.115917,
+            "min": 0.140292,
+            "p50": 0.375,
+            "p95": 2.683833,
+            "p99": 3.792875
+          },
+          "tasks": 500,
+          "tasks_per_second": 80.60526115301704,
+          "worker_completions": [
+            {
+              "pid": 41146,
+              "tasks": 248
+            },
+            {
+              "pid": 41181,
+              "tasks": 252
+            }
+          ],
+          "dispatch_over_1s": 0
+        },
+        {
+          "dispatch_ms": {
+            "max": 406.413,
+            "min": 4.083,
+            "p50": 398.059,
+            "p95": 400.153,
+            "p99": 403.901
+          },
+          "elapsed_s": 6.207079084,
+          "end_to_end_ms": {
+            "max": 408.3385,
+            "min": 6.398917,
+            "p50": 399.714083,
+            "p95": 402.755834,
+            "p99": 406.198291
+          },
+          "submit_rpc_ms": {
+            "max": 3.042334,
+            "min": 0.140833,
+            "p50": 0.378459,
+            "p95": 1.870917,
+            "p99": 2.945833
+          },
+          "tasks": 500,
+          "tasks_per_second": 80.55318664923264,
+          "worker_completions": [
+            {
+              "pid": 41973,
+              "tasks": 248
+            },
+            {
+              "pid": 42008,
+              "tasks": 252
+            }
+          ],
+          "dispatch_over_1s": 0
+        },
+        {
+          "dispatch_ms": {
+            "max": 409.096,
+            "min": 10.933,
+            "p50": 398.052,
+            "p95": 400.517,
+            "p99": 403.456
+          },
+          "elapsed_s": 6.216203542,
+          "end_to_end_ms": {
+            "max": 410.868542,
+            "min": 12.639583,
+            "p50": 399.86475,
+            "p95": 402.8785,
+            "p99": 406.903458
+          },
+          "submit_rpc_ms": {
+            "max": 4.6886660000000004,
+            "min": 0.12075,
+            "p50": 0.399125,
+            "p95": 1.2117499999999999,
+            "p99": 1.7567080000000002
+          },
+          "tasks": 500,
+          "tasks_per_second": 80.43494660715858,
+          "worker_completions": [
+            {
+              "pid": 42800,
+              "tasks": 248
+            },
+            {
+              "pid": 42828,
+              "tasks": 252
+            }
+          ],
+          "dispatch_over_1s": 0
+        }
+      ]
+    }
+  },
+  "aggregation": "Primary comparisons use medians of three trials per profile, with per-trial latency percentiles. The separate default-repeat profile is excluded from the primary comparison.",
+  "recovery_median_s": 10.006541791
+}
