@@ -279,24 +279,35 @@ struct Cluster {
 }
 
 impl Cluster {
+    /// `serve` binds the address itself, so another test can take the port between
+    /// our probe and its bind. Retry on a new port when that happens.
+    async fn start_head() -> (String, HeadClient<Channel>, JoinSet<()>) {
+        for _ in 0..10 {
+            let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = probe.local_addr().unwrap();
+            drop(probe);
+            let mut servers = JoinSet::new();
+            servers.spawn(async move { mini_ray_head::serve(addr).await.unwrap() });
+            let url = format!("http://{addr}");
+            loop {
+                let rpc = HeadClient::connect(url.clone()).await;
+                // Check our head first. A successful connection may have reached
+                // the server that took the port.
+                if let Some(exit) = servers.try_join_next() {
+                    eprintln!("head exited before startup, retrying: {exit:?}");
+                    break;
+                }
+                if let Ok(rpc) = rpc {
+                    return (url, rpc, servers);
+                }
+                sleep(Duration::from_millis(20)).await;
+            }
+        }
+        panic!("head failed to start on 10 different ports");
+    }
+
     async fn start(fault: ReplyFault, drop_unregister: bool) -> Self {
-        let addr = TcpListener::bind("127.0.0.1:0")
-            .await
-            .unwrap()
-            .local_addr()
-            .unwrap();
-        let mut servers = JoinSet::new();
-        servers.spawn(async move { mini_ray_head::serve(addr).await.unwrap() });
-        let head_url = format!("http://{addr}");
-        let rpc = loop {
-            if let Ok(rpc) = HeadClient::connect(head_url.clone()).await {
-                break rpc;
-            }
-            if let Some(exit) = servers.try_join_next() {
-                panic!("head exited before startup: {exit:?}");
-            }
-            sleep(Duration::from_millis(20)).await;
-        };
+        let (head_url, rpc, mut servers) = Self::start_head().await;
         let seen = Arc::new(Observed::default());
         let service = LossyHead {
             head: rpc.clone(),
