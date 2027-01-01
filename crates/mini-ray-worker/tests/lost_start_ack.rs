@@ -5,6 +5,7 @@
 //! A stalled input fetch fails only its own task, because no handler has run.
 mod fetch_timeouts;
 mod report_timeouts;
+mod unregister_timeouts;
 
 use mini_ray_client::Client;
 use mini_ray_core::{MiniRayError, ObjectId, ObjectRef};
@@ -33,6 +34,7 @@ const LIMIT: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Copy, Debug)]
 enum ReplyFault {
+    None,
     Unavailable,
     StallStart,
     StallPoll,
@@ -47,6 +49,13 @@ enum Delivery {
     AfterHead,
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Unregister {
+    Forward,
+    Reject,
+    Stall(Delivery),
+}
+
 #[derive(Default)]
 struct Observed {
     victim: OnceLock<String>,
@@ -59,6 +68,7 @@ struct Observed {
     heartbeats: AtomicUsize,
     unregistered: Mutex<Vec<String>>,
     lost_unregisters: AtomicUsize,
+    heartbeats_at_unregister: OnceLock<usize>,
     fault_reached: Notify,
     heartbeat_ack: Notify,
     draining: Notify,
@@ -69,7 +79,7 @@ struct Observed {
 struct LossyHead {
     head: HeadClient<Channel>,
     fault: ReplyFault,
-    drop_unregister: bool,
+    unregister: Unregister,
     seen: Arc<Observed>,
 }
 
@@ -126,7 +136,7 @@ macro_rules! lossy_head {
                 request: Request<RegisterWorkerRequest>,
             ) -> Result<Response<RegisterWorkerResponse>, Status> {
                 // The CLI worker generates its own ID. Target only the first registrant.
-                if matches!(self.fault, ReplyFault::StallReport(_)) {
+                if matches!(self.fault, ReplyFault::StallReport(_) | ReplyFault::None) {
                     self.seen.victim.get_or_init(|| request.get_ref().worker_id.clone());
                 }
                 self.head.clone().register_worker(request).await
@@ -166,7 +176,7 @@ macro_rules! lossy_head {
                     && self.seen.pass_start.get() != Some(&task_id)
                 {
                     let stall = match self.fault {
-                        ReplyFault::StallReport(_) | ReplyFault::StallFetch => {
+                        ReplyFault::None | ReplyFault::StallReport(_) | ReplyFault::StallFetch => {
                             return Ok(response);
                         }
                         ReplyFault::StallPoll => unreachable!("the victim never saw a lease"),
@@ -211,7 +221,9 @@ macro_rules! lossy_head {
                 // Hold the victim's first pressure sample until after leasing.
                 // Inject the start fault only after a real heartbeat.
                 let victim = self.seen.victim.get() == Some(&request.get_ref().worker_id);
-                if victim && self.seen.lost_replies.load(Ordering::SeqCst) == 0 {
+                if victim && !matches!(self.fault, ReplyFault::None)
+                    && self.seen.lost_replies.load(Ordering::SeqCst) == 0
+                {
                     self.seen.fault_reached.notified().await;
                 }
                 let draining = request.get_ref().running == 1 && request.get_ref().queued == 0;
@@ -231,14 +243,27 @@ macro_rules! lossy_head {
                 request: Request<UnregisterWorkerRequest>,
             ) -> Result<Response<UnregisterWorkerResponse>, Status> {
                 let worker = request.get_ref().worker_id.clone();
-                if self.drop_unregister && self.seen.victim.get() == Some(&worker) {
-                    // Fail before forwarding. Losing only the reply would still
-                    // let the head release the leases immediately.
+                let action = if self.seen.victim.get() == Some(&worker) {
+                    self.unregister
+                } else {
+                    Unregister::Forward
+                };
+                if !matches!(action, Unregister::Forward) {
                     self.seen.lost_unregisters.fetch_add(1, Ordering::SeqCst);
-                    return Err(Status::unavailable("unregister not delivered"));
+                    self.seen.heartbeats_at_unregister.get_or_init(|| {
+                        self.seen.heartbeats.load(Ordering::SeqCst)
+                    });
+                }
+                match action {
+                    Unregister::Reject => return Err(Status::unavailable("unregister not delivered")),
+                    Unregister::Stall(Delivery::BeforeHead) => return std::future::pending().await,
+                    _ => {}
                 }
                 let response = self.head.clone().unregister_worker(request).await?;
                 self.seen.unregistered.lock().unwrap().push(worker);
+                if matches!(action, Unregister::Stall(Delivery::AfterHead)) {
+                    return std::future::pending().await;
+                }
                 Ok(response)
             }
         }
@@ -306,14 +331,14 @@ impl Cluster {
         panic!("head failed to start on 10 different ports");
     }
 
-    async fn start(fault: ReplyFault, drop_unregister: bool) -> Self {
+    async fn start(fault: ReplyFault, unregister: Unregister) -> Self {
         let (head_url, rpc, mut servers) = Self::start_head().await;
         let seen = Arc::new(Observed::default());
         let service = LossyHead {
             head: rpc.clone(),
             fault,
             seen: seen.clone(),
-            drop_unregister,
+            unregister,
         };
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -376,7 +401,7 @@ impl Cluster {
                 assert!(self.seen.heartbeats.load(Ordering::SeqCst) >= 2);
                 ("PollTask timed out", 1)
             }
-            ReplyFault::StallReport(_) | ReplyFault::StallFetch => {
+            ReplyFault::None | ReplyFault::StallReport(_) | ReplyFault::StallFetch => {
                 unreachable!("these tests run their own handlers")
             }
         };
@@ -424,7 +449,7 @@ impl Cluster {
 }
 
 async fn lose_start_ack(max_retries: u32, fault: ReplyFault) {
-    let mut cluster = Cluster::start(fault, false).await;
+    let mut cluster = Cluster::start(fault, Unregister::Forward).await;
     let (_, output) = cluster.submit(max_retries).await;
     let original_runs = cluster.run_victim(&[output]).await;
     let seen = &cluster.seen;
@@ -476,7 +501,7 @@ async fn stalled_start_ack_without_retries_fails_the_task() {
 #[tokio::test]
 async fn stalled_start_ack_drains_previously_acknowledged_work() {
     timeout(LIMIT, async {
-        let mut cluster = Cluster::start(ReplyFault::StallStart, false).await;
+        let mut cluster = Cluster::start(ReplyFault::StallStart, Unregister::Forward).await;
         let (first_id, first) = cluster.submit(0).await;
         let (second_id, second) = cluster.submit(1).await;
         cluster.seen.pass_start.set(first_id).unwrap();
@@ -537,7 +562,7 @@ async fn stalled_poll_reply_times_out_and_unregisters() {
 #[tokio::test]
 async fn stalled_poll_reply_frees_the_task_for_a_healthy_worker() {
     timeout(LIMIT, async {
-        let mut cluster = Cluster::start(ReplyFault::StallPoll, false).await;
+        let mut cluster = Cluster::start(ReplyFault::StallPoll, Unregister::Forward).await;
         let (_, output) = cluster.submit(1).await;
         let mut config = WorkerConfig::new(&cluster.url, 1);
         config.poll_task_timeout = Duration::from_secs(1);
@@ -571,7 +596,7 @@ async fn stalled_poll_reply_frees_the_task_for_a_healthy_worker() {
 
 async fn recover_on_heartbeat_expiry(fault: ReplyFault) {
     timeout(Duration::from_secs(35), async {
-        let mut cluster = Cluster::start(fault, true).await;
+        let mut cluster = Cluster::start(fault, Unregister::Reject).await;
         let (retry_id, retryable) = cluster.submit(1).await;
         let (failed_id, exhausted) = cluster.submit(0).await;
         let original_runs = cluster.run_victim(&[retryable, exhausted]).await;

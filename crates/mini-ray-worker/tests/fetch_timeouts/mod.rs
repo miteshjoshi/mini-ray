@@ -6,7 +6,7 @@ struct Counter(u64);
 /// Workers under test fetch through the proxy. `cluster.client` talks to the
 /// head directly, so reading results never touches the stalled fetch.
 async fn start_cluster() -> Cluster {
-    Cluster::start(ReplyFault::StallFetch, false).await
+    Cluster::start(ReplyFault::StallFetch, Unregister::Forward).await
 }
 
 fn stall_first_fetch(cluster: &Cluster, input: ObjectRef<u64>) {

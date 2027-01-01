@@ -211,6 +211,31 @@ Reproduce the four cases with
   13. The worker traced `fetch_timeout` with the actor and object IDs and
   kept running.
 
+### Stalled worker unregister
+
+On 2027-01-01, two [shutdown tests](../crates/mini-ray-worker/tests/unregister_timeouts/mod.rs)
+on `4404bde` reached their eight-second test limit. The worker kept waiting
+whether the proxy held the unregister request or only its reply.
+All 187 workspace tests passed locally after the fix. The four new cases
+also passed in three concurrent runs.
+Reproduce the [bounded cleanup](architecture.md#worker-shutdown) checks with
+`cargo test --locked -p mini-ray-worker --test lost_start_ack unregister_timeouts`.
+
+- **Before delivery**, the worker returned the original start error after
+  waiting five seconds for unregister. The zero-retry task was still pending.
+  The client observed heartbeat expiry before a replacement polled.
+- **After delivery**, the worker returned the same start error. The head
+  had already failed the zero-retry task with `worker unregistered`.
+  In both cases the replacement ran the retry once with a fresh assignment.
+- **Direct unregister** returned a transport error with the worker ID when
+  the head accepted the request but the reply exceeded a 500 ms limit.
+- **Ctrl+C on Unix** sent SIGINT to an idle worker subprocess after two
+  heartbeats. With `--unregister-timeout-ms 1500` the worker traced
+  `unregister_timeout` and exited with status 1 within four seconds.
+
+The proxy observed one unregister attempt and no further heartbeats
+during cleanup. These tests do not bound the time to finish a running handler.
+
 ## Recording an unexpected result
 
 Reduce the failure to the smallest repeatable sequence. Keep the observation that distinguishes the old behavior from the repair. When changing a guarantee, update its row with the new evidence and preserve the scope of earlier results.
